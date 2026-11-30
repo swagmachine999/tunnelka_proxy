@@ -10,6 +10,7 @@ public sealed class RoutingPage : UserControl
     private readonly RoutingSettings _routing;
     private readonly InfoStrip _reconnectStrip;
     private readonly InfoStrip _tunStrip;
+    private readonly InfoStrip _splitTunStrip;
     private readonly RoutingModeGroup _modes = new();
     private readonly RoutingRuleList _list = new();
 
@@ -22,9 +23,11 @@ public sealed class RoutingPage : UserControl
         reconnect.Click += async (_, _) => await _session.Reconnect();
         _reconnectStrip = new InfoStrip(L.T("Правила изменены. Они заработают после переподключения"), "AccentStrongBrush", reconnect);
         _tunStrip = new InfoStrip(L.T("Правила для программ надёжно работают в режиме TUN"), "PingMidBrush");
+        _splitTunStrip = new InfoStrip(L.T("Выбор отдельной локации для правила работает в режиме TUN"), "PingMidBrush");
 
         _modes.ModeSelected += OnModeSelected;
         _list.RuleRemoved += OnRuleRemoved;
+        _list.RouteChanged += _ => Changed();
 
         var adder = new RoutingAddPanel(() => _session.Data.UiScale);
         adder.ProcessChosen += OnProcessChosen;
@@ -35,7 +38,7 @@ public sealed class RoutingPage : UserControl
         rules.Add(SettingsParts.Divider());
         rules.Add(_list);
 
-        Content = new StackPanel { Spacing = 12, Children = { _reconnectStrip, _tunStrip, _modes, rules } };
+        Content = new StackPanel { Spacing = 12, Children = { _reconnectStrip, _tunStrip, _splitTunStrip, _modes, rules } };
         Refresh();
         ShowReconnectHint(reconnectHint);
     }
@@ -108,10 +111,13 @@ public sealed class RoutingPage : UserControl
             _routing.ListMode = RoutingMode.AllVpn;
 
         _modes.Show(_routing.ListMode, !empty);
-        _list.Show(_routing.Rules.ToList(), _routing.ListMode == RoutingMode.AllVpn);
+        _list.Show(_routing.Rules.ToList(), _routing.ListMode == RoutingMode.AllVpn, _session.Data.Servers, _session.Data.Profiles);
         UpdateTunNote();
     }
 
-    private void UpdateTunNote() =>
+    private void UpdateTunNote()
+    {
         _tunStrip.IsVisible = !_session.Data.Tun && _routing.Rules.Any(r => r.IsProcess);
+        _splitTunStrip.IsVisible = !_session.Data.Tun && _routing.Rules.Any(r => !string.IsNullOrEmpty(r.ServerLink));
+    }
 }

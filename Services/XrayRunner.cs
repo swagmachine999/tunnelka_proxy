@@ -83,7 +83,7 @@ public sealed class XrayRunner : ICoreRunner
             if (!Directory.Exists(ConfigDir))
                 return;
 
-            foreach (var pattern in new[] { "config.json", "tun.json", "relay*.json", "ping-*.json" })
+            foreach (var pattern in new[] { "config.json", "split.json", "tun.json", "relay*.json", "split-relay.json", "ping-*.json" })
             {
                 foreach (var file in Directory.GetFiles(ConfigDir, pattern))
                     File.Delete(file);

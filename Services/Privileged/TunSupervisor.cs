@@ -36,7 +36,7 @@ public sealed class TunSupervisor : ITunSupervisor, IDisposable
             var generation = ++_generation;
             CloseForeign();
 
-            _runner.Start(TunConfigBuilder.Build(parameters.SocksPort, parameters.Routing, parameters.ServerHost, parameters.PhysicalInterface, parameters.SocksUser, parameters.SocksPassword));
+            _runner.Start(TunConfigBuilder.Build(parameters.SocksPort, parameters.Routing, parameters.ServerHost, parameters.PhysicalInterface, parameters.SocksUser, parameters.SocksPassword, parameters.SplitPorts));
             if (_runner.WaitForExit(StartupCheckMs))
             {
                 var code = _runner.ExitCode ?? -1;

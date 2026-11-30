@@ -1,3 +1,5 @@
+using Tunnelka.Models;
+
 namespace Tunnelka.Services.Privileged;
 
 public static class ServiceCommand
@@ -19,7 +21,8 @@ public sealed class ServiceRequest
     public string ServerHost { get; set; } = "";
     public string? PhysicalInterface { get; set; }
     public string Mode { get; set; } = "AllVpn";
-    public List<string> Rules { get; set; } = new();
+    public List<RoutingRule> Rules { get; set; } = new();
+    public Dictionary<string, int> SplitPorts { get; set; } = new();
     public long Cursor { get; set; }
 }
 

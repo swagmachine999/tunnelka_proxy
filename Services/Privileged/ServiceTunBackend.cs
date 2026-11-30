@@ -41,7 +41,8 @@ public sealed class ServiceTunBackend : ITunBackend
             ServerHost = parameters.ServerHost,
             PhysicalInterface = parameters.PhysicalInterface,
             Mode = parameters.Routing.EffectiveMode.ToString(),
-            Rules = parameters.Routing.Rules.Select(r => r.Value).ToList()
+            Rules = parameters.Routing.Rules.Select(r => new Models.RoutingRule { Value = r.Value, Action = r.Action, ServerLink = r.ServerLink }).ToList(),
+            SplitPorts = parameters.SplitPorts?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? new()
         };
 
         var reply = _channel.Send(request) ?? throw new InvalidOperationException(L.T("Служба Tunnelka не отвечает"));

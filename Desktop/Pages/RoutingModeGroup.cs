@@ -8,9 +8,9 @@ public sealed class RoutingModeGroup : SettingsGroup
 
     public RoutingModeGroup() : base(L.T("Режим списка"))
     {
-        AddCard(RoutingMode.AllVpn, L.T("Всё через VPN"), L.T("Список не действует, весь трафик идёт через VPN"));
-        AddCard(RoutingMode.DirectForListed, L.T("Без VPN для выбранных"), L.T("Программы и сайты из списка идут напрямую, остальное через VPN"));
-        AddCard(RoutingMode.VpnForListed, L.T("VPN только для выбранных"), L.T("Через VPN идут только программы и сайты из списка"));
+        AddCard(RoutingMode.AllVpn, L.T("Всё через VPN"), L.T("По умолчанию всё через VPN; отдельные назначения в списке действуют"));
+        AddCard(RoutingMode.DirectForListed, L.T("Без VPN для выбранных"), L.T("По умолчанию список идёт напрямую, остальное через VPN"));
+        AddCard(RoutingMode.VpnForListed, L.T("VPN только для выбранных"), L.T("По умолчанию через VPN идёт только список"));
     }
 
     public event Action<RoutingMode>? ModeSelected;
