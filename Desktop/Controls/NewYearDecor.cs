@@ -82,7 +82,7 @@ public sealed class NewYearDecor : Control
         }
 
         // Sparse branching snowflakes across the window, with three silhouettes.
-        for (var i = 0; i < 28; i++)
+        for (var i = 0; i < 36; i++)
         {
             var x = 82 + (w - 100) * ((i * .61803398875) % 1);
             var y = 55 + (h - 90) * ((i * .41421356237) % 1);
@@ -91,10 +91,10 @@ public sealed class NewYearDecor : Control
         }
 
         // The garland hangs over the existing window without reserving layout space.
-        context.DrawLine(new Pen(violet, 1.3), new Point(52, 10), new Point(59, 10));
-        context.DrawEllipse(ice, new Pen(violet, 1), new Point(68, 10), 7, 7);
-        context.DrawEllipse(violet, null, new Point(65, 8), 1, 1.5);
-        context.DrawEllipse(violet, null, new Point(71, 8), 1, 1.5);
+        context.DrawLine(new Pen(violet, 1.3), new Point(w - 23, 10), new Point(w - 18, 10));
+        context.DrawEllipse(ice, new Pen(violet, 1), new Point(w - 10, 10), 7, 7);
+        context.DrawEllipse(violet, null, new Point(w - 13, 8), 1, 1.5);
+        context.DrawEllipse(violet, null, new Point(w - 7, 8), 1, 1.5);
         for (var x = 72.0; x < w - 15; x += 5)
         {
             var y = WireY(x);
