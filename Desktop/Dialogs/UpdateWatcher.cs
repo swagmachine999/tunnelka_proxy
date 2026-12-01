@@ -38,6 +38,7 @@ public sealed class UpdateWatcher : IDisposable
     private async Task Check()
     {
         _timer.Stop();
+        _timer.Interval = Repeat;
         try
         {
             var update = await UpdateService.CheckAsync(_proxyPort());
