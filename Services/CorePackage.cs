@@ -5,7 +5,7 @@ public sealed record CorePackage(string Name, string Version, string Url, string
 public static class CoreManifest
 {
     private const string XrayVersion = "v26.11.9";
-    private const string SingBoxVersion = "1.14.4";
+    private const string SingBoxVersion = "1.14.7";
 
     public static string XrayDisplayVersion => XrayVersion.TrimStart('v');
     public static string SingBoxDisplayVersion => SingBoxVersion;
@@ -29,8 +29,8 @@ public static class CoreManifest
         "sing-box",
         SingBoxVersion,
         $"https://github.com/SagerNet/sing-box/releases/download/v{SingBoxVersion}/sing-box-{SingBoxVersion}-windows-amd64.zip",
-        "99185d75d314a07dbba4a130c8ad986cbeb629a07927975636b341ca61f991df",
-        32_891_280,
+        "61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924",
+        33_200_836,
         CoreFiles.Tun,
         new[]
         {

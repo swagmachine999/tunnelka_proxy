@@ -7,6 +7,10 @@ namespace Tunnelka.Services;
 
 public static class CoreLocator
 {
+    private static readonly object VersionGate = new();
+    private static readonly Dictionary<string, (long Length, long Written, long Created, string Version, DateTime CheckedAt)> VersionCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public static string BundledDir => Path.Combine(AppContext.BaseDirectory, "core");
 
     public static string DownloadedDir => Path.Combine(AppStorage.Folder, "core");
@@ -34,26 +38,47 @@ public static class CoreLocator
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(path, "version")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true
-            });
-            if (process == null)
+            var file = new FileInfo(path);
+            if (!file.Exists)
                 return false;
-            if (!process.WaitForExit(2000))
-            {
-                process.Kill();
-                return false;
-            }
 
-            var version = Regex.Match(process.StandardOutput.ReadToEnd(), @"\b\d+\.\d+\.\d+\b").Value;
-            return version == package.Version;
+            lock (VersionGate)
+            {
+                var written = file.LastWriteTimeUtc.Ticks;
+                var created = file.CreationTimeUtc.Ticks;
+                if (!VersionCache.TryGetValue(path, out var cached)
+                    || cached.Length != file.Length || cached.Written != written || cached.Created != created
+                    || cached.Version.Length == 0 && DateTime.UtcNow - cached.CheckedAt > TimeSpan.FromSeconds(10))
+                {
+                    cached = (file.Length, written, created, ReadVersion(path), DateTime.UtcNow);
+                    VersionCache[path] = cached;
+                }
+
+                return cached.Version == package.Version;
+            }
         }
         catch (Exception)
         {
             return false;
         }
+    }
+
+    private static string ReadVersion(string path)
+    {
+        using var process = Process.Start(new ProcessStartInfo(path, "version")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true
+        });
+        if (process == null)
+            return "";
+        if (!process.WaitForExit(2000))
+        {
+            process.Kill();
+            return "";
+        }
+
+        return Regex.Match(process.StandardOutput.ReadToEnd(), @"\b\d+\.\d+\.\d+\b").Value;
     }
 }

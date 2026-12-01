@@ -1,31 +1,41 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Tunnelka.Services;
+using Tunnelka.UI;
 
 namespace Tunnelka.Desktop;
 
 public sealed class AboutPage : UserControl
 {
+    private readonly Session _session;
     private readonly AboutUpdateFlow _updates;
     private Button _check = null!;
     private TextBlock _status = null!;
+    private SettingsGroup _deviceId = null!;
     private bool _working;
 
     public AboutPage(Session session)
     {
+        _session = session;
         _updates = new AboutUpdateFlow(session, () => TopLevel.GetTopLevel(this) as Window);
         Build();
     }
 
     public void Localize() => Build();
 
+    public void RefreshHwid() => _deviceId.Opacity = _session.Data.SendHwid ? 1 : 0.5;
+
+    public void OfferUpdate(UpdateInfo update) => _updates.Offer(update);
+
     private void Build()
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
         panel.Children.Add(Ui.Title(L.T("О приложении")));
         panel.Children.Add(BuildCard());
+        panel.Children.Add(BuildHwidCard());
 
         _check = SettingsParts.Pill(L.T("Проверить"), true);
         _check.IsEnabled = !_working;
@@ -41,6 +51,42 @@ public sealed class AboutPage : UserControl
         layout.Children.Add(scroll);
         layout.Children.Add(support);
         Content = layout;
+    }
+
+    private SettingsGroup BuildHwidCard()
+    {
+        var idText = new TextBlock
+        {
+            Text = DeviceInfo.Hwid,
+            FontFamily = new FontFamily("Consolas"),
+            TextWrapping = TextWrapping.Wrap
+        };
+        SettingsTheme.Paint(idText, TextBlock.ForegroundProperty, "TextMutedBrush");
+
+        var card = new SettingsGroup(L.T("Идентификатор Tunnelka"))
+        {
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Margin = new Thickness(0, 12, 0, 12)
+        };
+        ToolTip.SetTip(card, L.T("Нажми, чтобы скопировать HWID"));
+        card.Add(idText);
+        card.PointerReleased += async (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+                return;
+            try
+            {
+                await clipboard.SetTextAsync(DeviceInfo.Hwid);
+                Toast.Popup(L.T("HWID скопирован"));
+            }
+            catch (Exception)
+            {
+                Toast.Popup(L.T("Не удалось скопировать HWID"));
+            }
+        };
+        _deviceId = card;
+        RefreshHwid();
+        return card;
     }
 
     private static Control BuildSupport()

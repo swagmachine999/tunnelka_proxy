@@ -45,10 +45,13 @@ public static class L
         ["Статистика"] = "Statistics",
         ["Настройки"] = "Settings",
         ["Передавать HWID"] = "Send HWID",
-        ["Для провайдеров с ограничением числа устройств"] = "For providers that limit the number of devices",
+        ["Идентификатор устройства"] = "Device identifier",
         ["Идентификатор Tunnelka"] = "Tunnelka device ID",
-        ["Случайный ID установки. Имя компьютера и версия Windows не передаются. Изменение настройки действует при следующем обновлении подписки."] =
-            "Random installation ID. Computer name and Windows version are not sent. The setting takes effect on the next subscription refresh.",
+        ["Нажми, чтобы скопировать HWID"] = "Click to copy HWID",
+        ["HWID скопирован"] = "HWID copied",
+        ["Не удалось скопировать HWID"] = "Could not copy HWID",
+        ["Split Routing: добавь программу или сайт, затем выбери для правила провайдера и локацию."] =
+            "Split Routing: add an app or site, then choose a provider and location for its rule.",
         ["Добавить ключ"] = "Add key",
         ["Поиск сервера"] = "Search servers",
         ["Проверить пинг всех серверов"] = "Ping all servers",
@@ -221,7 +224,6 @@ public static class L
         ["Создать обращение на GitHub: укажите версию и опишите, что произошло"] = "Open an issue on GitHub: include the version and describe what happened",
         ["Горячая клавиша"] = "Hotkey",
         ["Доступна версия {0}"] = "Version {0} is available",
-        ["Загрузка {0}%"] = "Downloading {0}%",
         ["Загрузка и отдача, каждую секунду"] = "Download and upload, every second",
         ["Задержка через VPN, каждую секунду"] = "Latency through VPN, every second",
         ["Масштаб надписей оверлея"] = "Overlay text scale",
@@ -327,6 +329,19 @@ public static class L
         ["Всё через VPN"] = "Everything via VPN",
         ["Программы и сайты из списка идут напрямую, остальное через VPN"] = "Apps and sites from the list go direct, the rest goes through VPN",
         ["Список не действует, весь трафик идёт через VPN"] = "The list is not used, all traffic goes through VPN",
-        ["Через VPN идут только программы и сайты из списка"] = "Only apps and sites from the list go through VPN"
+        ["Через VPN идут только программы и сайты из списка"] = "Only apps and sites from the list go through VPN",
+        ["По умолчанию всё через VPN; отдельные назначения в списке действуют"] = "VPN is the default; individual assignments in the list still apply",
+        ["По умолчанию список идёт напрямую, остальное через VPN"] = "Listed items go direct by default; the rest goes through VPN",
+        ["По умолчанию через VPN идёт только список"] = "Only listed items use VPN by default",
+        ["Выбор отдельной локации для правила работает в режиме TUN"] = "A separate location for a rule works in TUN mode",
+        ["Локация недоступна"] = "Location unavailable",
+        ["Текущая локация"] = "Current location",
+        ["Напрямую"] = "Direct",
+        ["Общее правило"] = "General rule",
+        ["Свои локации"] = "My locations",
+        ["Провайдер"] = "Provider",
+        ["Локация правила Split Routing отсутствует; трафик этого правила заблокирован"] = "A Split Routing location is missing; traffic for that rule is blocked",
+        ["Split Routing: локальные выходы не запустились"] = "Split Routing: local exits did not start",
+        ["Не удалось запустить Split Routing: {0}"] = "Could not start Split Routing: {0}"
     };
 }

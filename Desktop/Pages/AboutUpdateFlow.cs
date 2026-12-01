@@ -14,6 +14,8 @@ public sealed class AboutUpdateFlow
         _owner = owner;
     }
 
+    public void Offer(UpdateInfo update) => ShowPrompt(update);
+
     public async Task<string> CheckAsync()
     {
         try

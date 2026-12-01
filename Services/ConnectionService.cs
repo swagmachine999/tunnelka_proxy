@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -16,10 +17,16 @@ public sealed class ConnectionService : IDisposable
     private readonly IServiceChannel _service;
     private ITunBackend _tun;
     private readonly XrayRunner _relay = new(XrayRunner.SingBoxPath, "relay.json");
+    private readonly XrayRunner _splitXray = new(XrayRunner.XrayPath, "split.json");
+    private readonly XrayRunner _splitRelay = new(XrayRunner.SingBoxPath, "split-relay.json");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _proxyEnabled;
     private ProxyServer? _activeServer;
     private RoutingSettings? _activeRouting;
+    private readonly List<(ProxyServer Server, int SocksPort, int RelayPort)> _splitServers = new();
+    private readonly Dictionary<string, int> _splitPorts = new(StringComparer.Ordinal);
+    private int _splitHttpPort;
+    private int _splitMetricsPort;
 
     public ConnectionService(AppLog log)
         : this(log, ServiceClient.Default)
@@ -39,8 +46,12 @@ public sealed class ConnectionService : IDisposable
             backend.Exited += () => Exited?.Invoke();
         }
         _relay.Output += line => _log.Write("[relay] " + line);
+        _splitXray.Output += line => _log.Write("[split] " + line);
+        _splitRelay.Output += line => _log.Write("[split-relay] " + line);
         _xray.Exited += () => Exited?.Invoke();
         _relay.Exited += () => Exited?.Invoke();
+        _splitXray.Exited += () => Exited?.Invoke();
+        _splitRelay.Exited += () => Exited?.Invoke();
     }
 
     public event Action? Exited;
@@ -58,12 +69,12 @@ public sealed class ConnectionService : IDisposable
     private static string DescribeCore(bool running, int? exitCode) =>
         running ? L.T("работает") : exitCode is { } code ? L.F("завершился, код {0}", code) : L.T("не запущен");
 
-    public async Task<ConnectResult> StartAsync(ProxyServer server, bool tun, RoutingSettings routing, string? probeUrl = null)
+    public async Task<ConnectResult> StartAsync(ProxyServer server, bool tun, RoutingSettings routing, string? probeUrl = null, IReadOnlyList<ProxyServer>? availableServers = null)
     {
         await _gate.WaitAsync();
         try
         {
-            return await Task.Run(() => StartCore(server, tun, routing, probeUrl));
+            return await Task.Run(() => StartCore(server, tun, routing, probeUrl, availableServers));
         }
         finally
         {
@@ -110,7 +121,7 @@ public sealed class ConnectionService : IDisposable
         }
     }
 
-    private ConnectResult StartCore(ProxyServer server, bool tun, RoutingSettings routing, string? probeUrl)
+    private ConnectResult StartCore(ProxyServer server, bool tun, RoutingSettings routing, string? probeUrl, IReadOnlyList<ProxyServer>? availableServers)
     {
         var backend = tun ? ChooseTun() : null;
         if (tun && backend == null)
@@ -119,13 +130,20 @@ public sealed class ConnectionService : IDisposable
         StopCores();
         _activeServer = null;
         _activeRouting = null;
+        _splitServers.Clear();
+        _splitPorts.Clear();
         XrayRunner.KillOrphans(XrayRunner.XrayPath);
         XrayRunner.KillOrphans(XrayRunner.SingBoxPath);
         if (tun)
             CloseForeignCores();
 
         LocalAccess.Renew(tun);
-        var result = StartXray(server, XrayRoutingPolicy.For(tun, routing), tun,
+        XrayConfigBuilder.ChoosePorts();
+        if (tun)
+            PrepareSplitServers(routing, availableServers);
+        var result = tun ? StartSplitCores() : ConnectResult.Ok;
+        if (result == ConnectResult.Ok)
+            result = StartXray(server, XrayRoutingPolicy.For(tun, routing), tun,
             resolveRelayBeforeTun: tun);
         if (result == ConnectResult.Ok && tun)
             result = StartTun(backend!, routing, server.Address);
@@ -244,6 +262,8 @@ public sealed class ConnectionService : IDisposable
             _serviceTun.Stop();
         _xray.Stop();
         _relay.Stop();
+        _splitXray.Stop();
+        _splitRelay.Stop();
     }
 
     public static void CleanUpAfterCrash()
@@ -271,15 +291,13 @@ public sealed class ConnectionService : IDisposable
     }
 
     private ConnectResult StartXray(ProxyServer server, RoutingSettings routing, bool tun,
-        bool keepPorts = false, bool resolveRelayBeforeTun = false)
+        bool resolveRelayBeforeTun = false)
     {
         if (!File.Exists(XrayRunner.XrayPath))
             return ConnectResult.XrayMissing;
 
         try
         {
-            if (!keepPorts)
-                XrayConfigBuilder.ChoosePorts();
             if (SingBoxRelay.Needs(server) && !File.Exists(XrayRunner.SingBoxPath))
                 return ConnectResult.SingBoxMissing;
 
@@ -296,6 +314,98 @@ public sealed class ConnectionService : IDisposable
             _log.Write(L.F("Не удалось запустить xray: {0}", ex.Message));
             return ConnectResult.Failed;
         }
+    }
+
+    private void PrepareSplitServers(RoutingSettings routing, IReadOnlyList<ProxyServer>? availableServers)
+    {
+        _splitServers.Clear();
+        _splitPorts.Clear();
+        if (availableServers == null)
+            return;
+
+        var used = new HashSet<int>
+        {
+            XrayConfigBuilder.SocksPort, XrayConfigBuilder.HttpPort,
+            XrayConfigBuilder.RelayPort, XrayConfigBuilder.MetricsPort
+        };
+        foreach (var link in routing.ActiveRules.Select(r => r.ServerLink)
+                     .Where(link => !string.IsNullOrEmpty(link)).Distinct(StringComparer.Ordinal))
+        {
+            var target = availableServers.FirstOrDefault(s => s.Link == link);
+            if (target == null)
+            {
+                _log.Write(L.T("Локация правила Split Routing отсутствует; трафик этого правила заблокирован"));
+                continue;
+            }
+
+            var socksPort = FreePort(used);
+            var relayPort = FreePort(used);
+            _splitServers.Add((target, socksPort, relayPort));
+            _splitPorts[link!] = socksPort;
+        }
+        if (_splitServers.Count > 0)
+        {
+            _splitHttpPort = FreePort(used);
+            _splitMetricsPort = FreePort(used);
+        }
+    }
+
+    private ConnectResult StartSplitCores()
+    {
+        if (_splitServers.Count == 0)
+            return ConnectResult.Ok;
+        if (!File.Exists(XrayRunner.XrayPath))
+            return ConnectResult.XrayMissing;
+
+        try
+        {
+            var relays = _splitServers.Where(s => SingBoxRelay.Needs(s.Server))
+                .Select(s => (s.Server, Port: s.RelayPort)).ToList();
+            if (relays.Count > 0)
+            {
+                if (!File.Exists(XrayRunner.SingBoxPath))
+                    return ConnectResult.SingBoxMissing;
+                var physical = NetworkAdapters.Physical();
+                var resolved = new ConcurrentDictionary<ProxyServer, string>();
+                Parallel.ForEach(relays.Select(r => r.Server).Distinct(),
+                    new ParallelOptions { MaxDegreeOfParallelism = 4 }, server =>
+                    {
+                        if (ResolveRelayAddress(server.Address) is { } address)
+                            resolved[server] = address;
+                    });
+                _splitRelay.Start(SingBoxRelay.Build(relays, true, physical,
+                    s => resolved.TryGetValue(s, out var address) ? address : null));
+                if (!relays.All(r => _splitRelay.WaitForPort(r.Port, 5000)))
+                    return ConnectResult.Failed;
+            }
+
+            var first = _splitServers[0];
+            var others = _splitServers.Skip(1).ToArray();
+            var config = XrayConfigBuilder.Build(first.Server, new RoutingSettings(), true,
+                NetworkAdapters.Physical(), others, first.SocksPort, _splitHttpPort, _splitMetricsPort, first.RelayPort);
+            _splitXray.Start(config);
+            if (_splitServers.All(s => _splitXray.WaitForPort(s.SocksPort, 5000)))
+                return ConnectResult.Ok;
+
+            _log.Write(L.T("Split Routing: локальные выходы не запустились"));
+            return ConnectResult.Failed;
+        }
+        catch (Exception ex)
+        {
+            _log.Write(L.F("Не удалось запустить Split Routing: {0}", ex.Message));
+            return ConnectResult.Failed;
+        }
+    }
+
+    private static int FreePort(HashSet<int> used)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var port = Random.Shared.Next(20000, 48000);
+            if (used.Add(port) && XrayConfigBuilder.IsFree(port))
+                return port;
+        }
+        throw new InvalidOperationException("No free local port for Split Routing");
     }
 
     private bool StartRelay(ProxyServer server, bool tun, bool resolveBeforeTun)
@@ -363,15 +473,28 @@ public sealed class ConnectionService : IDisposable
         }
 
         var probe = ServerWatchdog.TunnelProbe(() => XrayConfigBuilder.HttpPort, () => url);
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            if (probe("", 0, CancellationToken.None).GetAwaiter().GetResult())
+            if (budget.IsCancellationRequested)
+                break;
+
+            try
             {
-                _log.Write(L.F("Проверка доступа через VPN: {0} мс",
-                    (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
-                return true;
+                if (probe("", 0, budget.Token).GetAwaiter().GetResult())
+                {
+                    _log.Write(L.F("Проверка доступа через VPN: {0} мс",
+                        (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+                    return true;
+                }
             }
-            Thread.Sleep(300);
+            catch (OperationCanceledException) when (budget.IsCancellationRequested)
+            {
+                break;
+            }
+
+            if (attempt == 0 && !budget.IsCancellationRequested)
+                Thread.Sleep(300);
         }
 
         _log.Write(L.T("Сервер запущен, но запросы через него не проходят"));
@@ -393,7 +516,7 @@ public sealed class ConnectionService : IDisposable
             if (physical != null)
                 _log.Write(L.F("Трафик ядра идёт напрямую через адаптер {0}, мимо другого VPN", physical));
             _tun = backend;
-            backend.Start(new TunParameters(XrayConfigBuilder.SocksPort, serverHost, physical, routing, LocalAccess.User, LocalAccess.Password));
+            backend.Start(new TunParameters(XrayConfigBuilder.SocksPort, serverHost, physical, routing, LocalAccess.User, LocalAccess.Password, _splitPorts));
             if (backend.WaitForExit(800))
             {
                 _log.Write(L.F("sing-box сразу завершился, код {0}", backend.ExitCode ?? -1));
@@ -466,5 +589,7 @@ public sealed class ConnectionService : IDisposable
         _localTun.Dispose();
         _serviceTun.Dispose();
         _relay.Dispose();
+        _splitXray.Dispose();
+        _splitRelay.Dispose();
     }
 }

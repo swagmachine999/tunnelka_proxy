@@ -22,7 +22,10 @@ public class RoutingSettings
     public RoutingMode EffectiveMode => Rules.Count == 0 ? RoutingMode.AllVpn : ListMode;
 
     [JsonIgnore]
-    public IEnumerable<RoutingRule> ActiveRules => EffectiveMode == RoutingMode.AllVpn ? Enumerable.Empty<RoutingRule>() : Rules;
+    public IEnumerable<RoutingRule> ActiveRules => EffectiveMode == RoutingMode.AllVpn ? Rules.Where(r => r.HasOverride) : Rules;
+
+    public string ActionFor(RoutingRule rule) => rule.Action is RoutingRule.Proxy or RoutingRule.Direct
+        ? rule.Action : ListedAction;
 
     [JsonIgnore]
     public string ListedAction => EffectiveMode == RoutingMode.VpnForListed ? RoutingRule.Proxy : RoutingRule.Direct;

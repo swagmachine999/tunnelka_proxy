@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Tunnelka.Desktop.Controls;
+using Tunnelka.Services;
 using Tunnelka.Storage;
 
 namespace Tunnelka.Desktop;
@@ -32,6 +33,8 @@ public partial class MainWindow : Window
     private readonly TrayService _tray;
     private readonly UpdateWatcher _updates;
     private readonly WindowScaler _scaler;
+    private readonly DispatcherTimer _restoreTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private UpdateInfo? _availableUpdate;
     private bool _exiting;
 
     public MainWindow() : this(new Session())
@@ -42,6 +45,24 @@ public partial class MainWindow : Window
     {
         _session = session;
         AvaloniaXamlLoader.Load(this);
+        var holidayDecor = Part<NewYearDecor>("HolidayDecor");
+        var lightsButton = Part<Button>("LightsButton");
+        ToolTip.SetTip(lightsButton, "Потянуть шнурок — выключить гирлянду");
+        lightsButton.Click += (_, _) =>
+        {
+            holidayDecor.ToggleLights();
+            lightsButton.Content = holidayDecor.LightsOn ? "✦" : "○";
+            lightsButton.Margin = new Thickness(0, holidayDecor.LightsOn ? 92 : 110, 4, 0);
+            lightsButton.Background = new SolidColorBrush(Color.Parse(
+                holidayDecor.LightsOn ? "#F9D783" : "#726A80"));
+            lightsButton.Foreground = new SolidColorBrush(Color.Parse(
+                holidayDecor.LightsOn ? "#2B2340" : "#F4EEFF"));
+            ToolTip.SetTip(lightsButton, holidayDecor.LightsOn
+                ? "Потянуть шнурок — выключить гирлянду"
+                : "Потянуть шнурок — включить гирлянду");
+        };
+        _restoreTimer.Tick += (_, _) => RestoreIfRequested();
+        Activated += (_, _) => TryOfferUpdate();
 
         _hero = new HeroPanel(session);
         _servers = new ServersPage(session);
@@ -89,7 +110,7 @@ public partial class MainWindow : Window
         session.Dialogs = new Dialogs(this, _tray);
         session.Overlay.Attach(session);
         session.Overlay.ApplyHotkey();
-        _updates = new UpdateWatcher(() => session.ProxyPort, update => UpdateDialog.Show(this, update, () => session.ProxyPort));
+        _updates = new UpdateWatcher(() => session.ProxyPort, ShowAvailableUpdate);
 
         session.ThemeChanged += ApplyTheme;
         session.ScaleChanged += () => _scaler.Apply(false);
@@ -114,6 +135,7 @@ public partial class MainWindow : Window
 
         Opened += async (_, _) =>
         {
+            _restoreTimer.Start();
             _scaler.Apply(false);
             if (Program.Minimized)
                 Hide();
@@ -128,6 +150,9 @@ public partial class MainWindow : Window
 
     private void ShowPage(Page page)
     {
+        if (page == Page.About)
+            _about.RefreshHwid();
+
         foreach (var pair in _pages)
             pair.Value.IsVisible = pair.Key == page;
 
@@ -174,8 +199,34 @@ public partial class MainWindow : Window
 
         _session.Shutdown();
         _updates.Dispose();
+        _restoreTimer.Stop();
         _tray.Dispose();
         _session.Dispose();
+    }
+
+    private void ShowAvailableUpdate(UpdateInfo update)
+    {
+        _availableUpdate = update;
+        TryOfferUpdate();
+    }
+
+    private void TryOfferUpdate()
+    {
+        if (_availableUpdate is not { } update || !IsVisible || !IsActive
+            || WindowState == WindowState.Minimized || Win32.FullscreenAppActive())
+            return;
+
+        _availableUpdate = null;
+        _about.OfferUpdate(update);
+    }
+
+    private void RestoreIfRequested()
+    {
+        if (!Program.RestorePending || Win32.FullscreenAppActive())
+            return;
+
+        Program.ClearRestoreRequest();
+        _tray.Restore();
     }
 
     private void Quit()

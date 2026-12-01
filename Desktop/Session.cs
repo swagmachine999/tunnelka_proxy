@@ -302,21 +302,21 @@ public sealed class Session : IDisposable
     {
         if (Data.Tun && !Connection.IsRunning && Dialogs != null)
         {
-            var outdated = CoreLocator.Missing(true, new[] { server })
+            var outdated = await Task.Run(() => CoreLocator.Missing(true, new[] { server })
                 .Where(package => File.Exists(CoreLocator.Find(package.Executable)))
-                .ToList();
+                .ToList());
             if (outdated.Count > 0)
                 await Dialogs.AskCoreDownload(outdated);
         }
 
-        var result = await Connection.StartAsync(server, Data.Tun, Data.Routing, PingTarget.Url);
+        var result = await Connection.StartAsync(server, Data.Tun, Data.Routing, PingTarget.Url, Data.Servers);
         switch (result)
         {
             case ConnectResult.Ok:
                 return true;
             case ConnectResult.XrayMissing:
             case ConnectResult.SingBoxMissing:
-                var missing = CoreLocator.Missing(Data.Tun, new[] { server });
+                var missing = await Task.Run(() => CoreLocator.Missing(Data.Tun, new[] { server }));
                 if (missing.Count > 0 && Dialogs != null && await Dialogs.AskCoreDownload(missing))
                     return await Start(server);
 
@@ -772,7 +772,7 @@ public sealed class Session : IDisposable
         if (servers.Count == 0)
             return;
 
-        var missing = CoreLocator.Missing(false, servers);
+        var missing = await Task.Run(() => CoreLocator.Missing(false, servers));
         if (missing.Count > 0)
         {
             if (Dialogs == null || !await Dialogs.AskCoreDownload(missing))

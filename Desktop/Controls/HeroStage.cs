@@ -212,7 +212,59 @@ internal sealed class HeroStage : Control
 
         DrawRipples(context, geometry);
         DrawPower(context, geometry);
+        DrawHolidayTree(context, geometry);
+        DrawHolidaySnow(context, geometry);
         KittenPainter.Draw(context, geometry.Kitten, _pose, _time, _accent, _accentStrong, _pink);
+        var greeting = new FormattedText("С наступающим Новым годом!", CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, Face, 16 * geometry.Scale,
+            new SolidColorBrush(Color.Parse("#E8BD70")));
+        context.DrawText(greeting, new Point((width - greeting.Width) / 2,
+            geometry.Kitten.Y - 36 * geometry.Scale));
+    }
+
+    private static void DrawHolidaySnow(DrawingContext context, HeroGeometry geometry)
+    {
+        var scale = geometry.Scale;
+        using var position = context.PushTransform(Matrix.CreateTranslation(
+            geometry.Kitten.Center.X - 135 * scale, geometry.Kitten.Bottom - 25 * scale));
+        using var size = context.PushTransform(Matrix.CreateScale(1.2 * scale, scale));
+        var shadow = new SolidColorBrush(Color.FromArgb(115, 116, 164, 194));
+        var snow = new SolidColorBrush(Color.FromArgb(235, 237, 248, 255));
+        var highlight = new SolidColorBrush(Color.FromArgb(245, 255, 255, 255));
+        context.DrawGeometry(shadow, null, Geometry.Parse(
+            "M0 33 Q40 26 80 31 Q135 25 190 30 Q230 27 270 33 L270 40 Q135 43 0 40 Z"));
+        context.DrawGeometry(snow, null, Geometry.Parse(
+            "M0 32 Q20 25 43 27 Q55 18 70 22 Q83 11 101 18 Q120 10 137 19 Q154 12 171 19 Q188 15 203 23 Q225 18 241 27 Q254 25 270 32 Q175 39 90 38 Q35 38 0 32 Z"));
+        context.DrawGeometry(highlight, null, Geometry.Parse(
+            "M14 30 Q40 24 61 26 Q77 16 96 20 Q116 14 133 21 Q150 17 166 21 Q186 18 205 26 Q226 23 249 30 Q204 28 178 26 Q141 25 114 24 Q78 22 58 29 Q36 27 14 30 Z"));
+        var sparkle = new Pen(highlight, 1.4);
+        foreach (var point in new[] { new Point(24, 15), new Point(48, 7), new Point(224, 9), new Point(255, 17) })
+        {
+            context.DrawLine(sparkle, new Point(point.X - 3, point.Y), new Point(point.X + 3, point.Y));
+            context.DrawLine(sparkle, new Point(point.X, point.Y - 3), new Point(point.X, point.Y + 3));
+        }
+    }
+
+    private static void DrawHolidayTree(DrawingContext context, HeroGeometry geometry)
+    {
+        var treeX = geometry.Kitten.Right + 7 * geometry.Scale;
+        var treeY = geometry.Kitten.Y + 38 * geometry.Scale;
+        using var transform = context.PushTransform(Matrix.CreateTranslation(treeX, treeY));
+        using var treeSize = context.PushTransform(Matrix.CreateScale(geometry.Scale, geometry.Scale));
+        var pine = new SolidColorBrush(Color.Parse("#5BAF87"));
+        var deepPine = new SolidColorBrush(Color.Parse("#378B72"));
+        var gold = new SolidColorBrush(Color.Parse("#F4C971"));
+        context.DrawRectangle(new SolidColorBrush(Color.Parse("#9A6B61")), null,
+            new Rect(30, 75, 9, 44));
+        context.DrawGeometry(deepPine, null, Geometry.Parse("M34,8 L10,58 L58,58 Z"));
+        context.DrawGeometry(pine, null, Geometry.Parse("M34,29 L2,83 L66,83 Z"));
+        context.DrawGeometry(gold, null, Geometry.Parse("M34,0 L37,7 L44,8 L39,13 L40,20 L34,16 L28,20 L29,13 L24,8 L31,7 Z"));
+        var pink = new SolidColorBrush(Color.Parse("#F0A0C2"));
+        var ice = new SolidColorBrush(Color.Parse("#9BD6EA"));
+        context.DrawEllipse(pink, null, new Point(24, 47), 3.5, 3.5);
+        context.DrawEllipse(gold, null, new Point(42, 59), 3.5, 3.5);
+        context.DrawEllipse(ice, null, new Point(18, 74), 3.5, 3.5);
+        context.DrawEllipse(pink, null, new Point(52, 74), 3.5, 3.5);
     }
 
     private void DrawRipples(DrawingContext context, HeroGeometry geometry)
