@@ -28,6 +28,8 @@ public sealed class AboutPage : UserControl
 
     public void RefreshHwid() => _deviceId.Opacity = _session.Data.SendHwid ? 1 : 0.5;
 
+    public void OfferUpdate(UpdateInfo update) => _updates.Offer(update);
+
     private void Build()
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };

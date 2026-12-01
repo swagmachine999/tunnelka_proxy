@@ -34,11 +34,7 @@ public partial class MainWindow : Window
     private readonly UpdateWatcher _updates;
     private readonly WindowScaler _scaler;
     private readonly DispatcherTimer _restoreTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly Border _updateBanner;
-    private readonly TextBlock _updateBannerText;
-    private readonly Button _downloadUpdateButton;
     private UpdateInfo? _availableUpdate;
-    private bool _downloadWorking;
     private bool _exiting;
 
     public MainWindow() : this(new Session())
@@ -49,11 +45,8 @@ public partial class MainWindow : Window
     {
         _session = session;
         AvaloniaXamlLoader.Load(this);
-        _updateBanner = Part<Border>("UpdateBanner");
-        _updateBannerText = Part<TextBlock>("UpdateBannerText");
-        _downloadUpdateButton = Part<Button>("DownloadUpdateButton");
-        _downloadUpdateButton.Click += async (_, _) => await DownloadUpdate();
         _restoreTimer.Tick += (_, _) => RestoreIfRequested();
+        Activated += (_, _) => TryOfferUpdate();
 
         _hero = new HeroPanel(session);
         _servers = new ServersPage(session);
@@ -177,8 +170,6 @@ public partial class MainWindow : Window
         _about.Localize();
         _settings.Localize();
         _tray.Localize();
-        if (_availableUpdate != null && !_downloadWorking)
-            UpdateBannerLabels();
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -200,8 +191,17 @@ public partial class MainWindow : Window
     private void ShowAvailableUpdate(UpdateInfo update)
     {
         _availableUpdate = update;
-        _updateBanner.IsVisible = true;
-        UpdateBannerLabels();
+        TryOfferUpdate();
+    }
+
+    private void TryOfferUpdate()
+    {
+        if (_availableUpdate is not { } update || !IsVisible || !IsActive
+            || WindowState == WindowState.Minimized || Win32.FullscreenAppActive())
+            return;
+
+        _availableUpdate = null;
+        _about.OfferUpdate(update);
     }
 
     private void RestoreIfRequested()
@@ -211,37 +211,6 @@ public partial class MainWindow : Window
 
         Program.ClearRestoreRequest();
         _tray.Restore();
-    }
-
-    private void UpdateBannerLabels()
-    {
-        _updateBannerText.Text = L.F("Доступна версия {0}", _availableUpdate!.Version.ToString(3));
-        _downloadUpdateButton.Content = L.T("Загрузить новую версию");
-    }
-
-    private async Task DownloadUpdate()
-    {
-        if (_downloadWorking || _availableUpdate is not { } update)
-            return;
-
-        _downloadWorking = true;
-        _downloadUpdateButton.IsEnabled = false;
-        try
-        {
-            var progress = new Progress<int>(percent => _updateBannerText.Text = L.F("Загрузка {0}%", percent));
-            var path = await UpdateService.DownloadAsync(update, _session.ProxyPort, progress);
-            UpdateService.RunInstaller(path);
-            _session.RequestExit();
-        }
-        catch (Exception ex)
-        {
-            _updateBannerText.Text = L.F("Не удалось обновить: {0}", ex.Message);
-            _downloadUpdateButton.IsEnabled = true;
-        }
-        finally
-        {
-            _downloadWorking = false;
-        }
     }
 
     private void Quit()
