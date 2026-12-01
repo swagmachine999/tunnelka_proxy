@@ -58,6 +58,7 @@ public sealed class RuleCard : Border
         button.Margin = new Thickness(8, 0);
 
         var menu = new ContextMenu();
+        var pingLabels = new List<(ProxyServer Server, TextBlock Label)>();
         AddChoice(menu, L.T("Общее правило"), rule, null, null);
         AddChoice(menu, L.T("Текущая локация"), rule, RoutingRule.Proxy, null);
         AddChoice(menu, L.T("Напрямую"), rule, RoutingRule.Direct, null);
@@ -71,18 +72,38 @@ public sealed class RuleCard : Border
             var provider = new MenuItem { Header = title };
             foreach (var server in group.DistinctBy(s => s.Link))
             {
-                var location = new MenuItem { Header = ServerText.CleanName(server) };
+                var name = new TextBlock { Text = ServerText.CleanName(server), MaxWidth = 210, TextTrimming = TextTrimming.CharacterEllipsis };
+                var ping = new TextBlock { Text = PingText(server.PingMs), Margin = new Thickness(18, 0, 0, 0) };
+                SettingsTheme.Paint(ping, TextBlock.ForegroundProperty, "TextMutedBrush");
+                var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinWidth = 230 };
+                Grid.SetColumn(ping, 1);
+                header.Children.Add(name);
+                header.Children.Add(ping);
+                var location = new MenuItem { Header = header };
                 var link = server.Link;
                 location.Click += (_, _) => SetRoute(rule, null, link);
                 provider.Items.Add(location);
+                pingLabels.Add((server, ping));
             }
             menu.Items.Add(provider);
         }
 
         button.ContextMenu = menu;
-        button.Click += (_, _) => menu.Open(button);
+        button.Click += (_, _) =>
+        {
+            foreach (var (server, ping) in pingLabels)
+                ping.Text = PingText(server.PingMs);
+            menu.Open(button);
+        };
         return button;
     }
+
+    private static string PingText(int? pingMs) => pingMs switch
+    {
+        null => "",
+        < 0 => "n/a",
+        var ms => $"{ms} ms"
+    };
 
     private void AddChoice(ContextMenu menu, string title, RoutingRule rule, string? action, string? link)
     {
