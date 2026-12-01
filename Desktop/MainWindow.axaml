@@ -40,7 +40,7 @@
       <controls:NewYearDecor x:Name="HolidayDecor" Grid.ColumnSpan="3" IsHitTestVisible="False" />
       <Button x:Name="LightsButton" Grid.Column="2" Content="✦" FontSize="17"
               Width="32" Height="32" CornerRadius="16" Padding="0" Cursor="Hand"
-              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,92,235,0"
+              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,92,4,0"
               Background="#F9D783" Foreground="#2B2340"
               BorderBrush="#FFF3C0" BorderThickness="2" />
       </Grid>

@@ -52,7 +52,7 @@ public partial class MainWindow : Window
         {
             holidayDecor.ToggleLights();
             lightsButton.Content = holidayDecor.LightsOn ? "✦" : "○";
-            lightsButton.Margin = new Thickness(0, holidayDecor.LightsOn ? 92 : 110, 235, 0);
+            lightsButton.Margin = new Thickness(0, holidayDecor.LightsOn ? 92 : 110, 4, 0);
             lightsButton.Background = new SolidColorBrush(Color.Parse(
                 holidayDecor.LightsOn ? "#F9D783" : "#726A80"));
             lightsButton.Foreground = new SolidColorBrush(Color.Parse(

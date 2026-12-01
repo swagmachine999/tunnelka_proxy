@@ -143,7 +143,7 @@ public sealed class NewYearDecor : Control
         }
 
         // A hanging pull cord ends at the clickable ornament above the main panel.
-        var cordX = w - 251;
+        var cordX = w - 20;
         var cordTop = WireY(cordX);
         var cordBottom = LightsOn ? 108 : 126;
         var cord = new Pen(Brush(Color.Parse("#D8C8A8"), 225), 1.8);
