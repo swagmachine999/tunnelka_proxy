@@ -82,10 +82,11 @@ public sealed class NewYearDecor : Control
         }
 
         // A fixed seed keeps the irregular scatter still while the lights shimmer.
+        const int snowflakeCount = 30;
         var snowRandom = new Random(20261202);
         var snowPositions = new List<Point>();
-        var minSpacing = Math.Clamp(Math.Sqrt((w - 100) * (h - 90) / 36) * .48, 55, 90);
-        for (var i = 0; i < 36; i++)
+        var minSpacing = Math.Clamp(Math.Sqrt((w - 100) * (h - 90) / snowflakeCount) * .48, 55, 90);
+        for (var i = 0; i < snowflakeCount; i++)
         {
             for (var attempt = 0; attempt < 200; attempt++)
             {
