@@ -2,7 +2,8 @@ using Tunnelka.Models;
 
 namespace Tunnelka.Services.Privileged;
 
-public sealed record TunParameters(int SocksPort, string ServerHost, string? PhysicalInterface, RoutingSettings Routing, string SocksUser = "", string SocksPassword = "");
+public sealed record TunParameters(int SocksPort, string ServerHost, string? PhysicalInterface, RoutingSettings Routing, string SocksUser = "", string SocksPassword = "",
+    IReadOnlyDictionary<string, int>? SplitPorts = null);
 
 public static class TunRequestValidator
 {
@@ -30,20 +31,31 @@ public static class TunRequestValidator
         if (!Enum.TryParse<RoutingMode>(request.Mode, false, out var mode) || !Enum.IsDefined(mode))
             return Reject("invalid routing mode", out error);
 
-        if (request.Rules.Count > MaxRules)
+        if (request.Rules == null || request.Rules.Count > MaxRules)
             return Reject("too many rules", out error);
 
         var rules = new List<RoutingRule>();
-        foreach (var value in request.Rules)
+        foreach (var rule in request.Rules)
         {
-            if (!IsPlain(value, MaxValueLength, true))
+            if (rule == null || !IsPlain(rule.Value, MaxValueLength, true))
                 return Reject("invalid rule", out error);
-
-            rules.Add(new RoutingRule { Value = value });
+            if (rule.Action is not (null or RoutingRule.Proxy or RoutingRule.Direct))
+                return Reject("invalid rule action", out error);
+            if (rule.ServerLink != null && (!IsPlain(rule.ServerLink, 4096, true) || rule.Action != null))
+                return Reject("invalid split destination", out error);
+            rules.Add(new RoutingRule { Value = rule.Value, Action = rule.Action, ServerLink = rule.ServerLink });
         }
 
+        if (request.SplitPorts == null || request.SplitPorts.Count > 64
+            || request.SplitPorts.Values.Distinct().Count() != request.SplitPorts.Count
+            || request.SplitPorts.ContainsValue(request.SocksPort)
+            || request.SplitPorts.Any(pair =>
+                !IsPlain(pair.Key, 4096, true) || pair.Value is < 1024 or > 65535
+                || !rules.Any(rule => rule.ServerLink == pair.Key)))
+            return Reject("invalid split ports", out error);
+
         parameters = new TunParameters(request.SocksPort, request.ServerHost, request.PhysicalInterface,
-            new RoutingSettings { ListMode = mode, Rules = rules }, request.SocksUser, request.SocksPassword);
+            new RoutingSettings { ListMode = mode, Rules = rules }, request.SocksUser, request.SocksPassword, request.SplitPorts);
         error = "";
         return true;
     }

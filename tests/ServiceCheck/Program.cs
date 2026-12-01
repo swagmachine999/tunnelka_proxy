@@ -10,7 +10,7 @@ void Check(bool ok, string name) { Console.WriteLine((ok ? "OK   " : "FAIL ") + 
 
 ServiceRequest Start(Action<ServiceRequest>? tweak = null)
 {
-    var r = new ServiceRequest { Command = ServiceCommand.TunStart, SocksPort = 10808, SocksUser = "abcd1234", SocksPassword = "secretpass99", ServerHost = "example.com", Mode = "DirectForListed", Rules = { "process:chrome.exe", "domain:ya.ru" } };
+    var r = new ServiceRequest { Command = ServiceCommand.TunStart, SocksPort = 10808, SocksUser = "abcd1234", SocksPassword = "secretpass99", ServerHost = "example.com", Mode = "DirectForListed", Rules = { new RoutingRule { Value = "process:chrome.exe" }, new RoutingRule { Value = "domain:ya.ru" } } };
     tweak?.Invoke(r);
     return r;
 }
@@ -31,10 +31,10 @@ Check(!Valid(Start(r => r.Mode = "Hack")), "validator rejects mode");
 Check(!Valid(Start(r => r.Mode = "7")), "validator rejects numeric mode");
 Check(!Valid(Start(r => r.PhysicalInterface = "Eth\\0\"")), "validator rejects bad interface");
 Check(Valid(Start(r => r.PhysicalInterface = "Ethernet 2")), "validator accepts interface name");
-Check(!Valid(Start(r => r.Rules.Add("bad\nline"))), "validator rejects control char rule");
-Check(!Valid(Start(r => r.Rules.Add(""))), "validator rejects empty rule");
-Check(Valid(Start(r => r.Rules.Add(@"regexp:^a\.b$"))), "validator accepts regexp with backslash");
-Check(!Valid(Start(r => { r.Rules.Clear(); for (var i = 0; i < 2001; i++) r.Rules.Add("a" + i); })), "validator rejects too many rules");
+Check(!Valid(Start(r => r.Rules.Add(new RoutingRule { Value = "bad\nline" }))), "validator rejects control char rule");
+Check(!Valid(Start(r => r.Rules.Add(new RoutingRule { Value = "" }))), "validator rejects empty rule");
+Check(Valid(Start(r => r.Rules.Add(new RoutingRule { Value = @"regexp:^a\.b$" }))), "validator accepts regexp with backslash");
+Check(!Valid(Start(r => { r.Rules.Clear(); for (var i = 0; i < 2001; i++) r.Rules.Add(new RoutingRule { Value = "a" + i }); })), "validator rejects too many rules");
 TunRequestValidator.TryValidate(Start(), out var p, out _);
 var cfg = TunConfigBuilder.Build(p!.SocksPort, p.Routing, p.ServerHost, p.PhysicalInterface);
 Check(cfg.Contains("chrome.exe") && cfg.Contains("ya.ru") && cfg.Contains("\"final\": \"proxy\""), "service builds config from parameters");
@@ -360,6 +360,40 @@ var dnsRules = tunDns["rules"]!.AsArray();
 Check(dnsRules.Any(r => r!["server"]!.ToString() == "remote" && r["process_name"] != null), "dns: listed app resolves through VPN");
 var directDns = JsonNode.Parse(TunConfigBuilder.Build(10808, directRouting, "vpn.example.com", null))!["dns"]!;
 Check(directDns["final"]!.ToString() == "remote" && directDns["rules"]!.AsArray().Any(r => r!["server"]!.ToString() == "local" && r["domain_suffix"] != null), "dns: direct list resolves locally, rest through VPN");
+
+var splitLink = routeServer.Link.Length > 0 ? routeServer.Link : "vless://split-example";
+var splitRouting = new RoutingSettings { ListMode = RoutingMode.DirectForListed, Rules =
+{
+    new RoutingRule { Value = "process:discord.exe", ServerLink = splitLink },
+    new RoutingRule { Value = "domain:avito.ru", Action = RoutingRule.Proxy },
+    new RoutingRule { Value = "process:game.exe" }
+} };
+var splitPorts = new Dictionary<string, int> { [splitLink] = 22001 };
+var splitTun = JsonNode.Parse(TunConfigBuilder.Build(10808, splitRouting, "vpn.example.com", null, "user12345", "password1234567890abcdef", splitPorts))!;
+var splitRouteRules = splitTun["route"]!["rules"]!.AsArray();
+Check(splitRouteRules.Any(r => r?["process_name"]?.ToJsonString().Contains("discord.exe") == true && r["outbound"]?.ToString() == TunConfigBuilder.SplitTag(splitLink)), "split process uses its assigned location");
+Check(splitRouteRules.Any(r => r?["domain_suffix"]?.ToJsonString().Contains("avito.ru") == true && r["outbound"]?.ToString() == "proxy"), "current location overrides direct-list mode");
+Check(splitRouteRules.Any(r => r?["process_name"]?.ToJsonString().Contains("game.exe") == true && r["outbound"]?.ToString() == "direct"), "unassigned process keeps the original routing mode");
+Check(splitTun["dns"]!["servers"]!.AsArray().Any(s => s?["tag"]?.ToString() == "dns-" + TunConfigBuilder.SplitTag(splitLink)), "split location has its own DNS detour");
+var allVpnSplit = new RoutingSettings { ListMode = RoutingMode.AllVpn, Rules = { new RoutingRule { Value = "domain:example.org", ServerLink = splitLink } } };
+Check(JsonNode.Parse(TunConfigBuilder.Build(10808, allVpnSplit, "vpn.example.com", null, splitPorts: splitPorts))!["route"]!["rules"]!.AsArray().Any(r => r?["domain_suffix"]?.ToJsonString().Contains("example.org") == true), "split override works while all other traffic uses VPN");
+var missingSplit = JsonNode.Parse(TunConfigBuilder.Build(10808, allVpnSplit, "vpn.example.com", null))!;
+Check(missingSplit["route"]!["rules"]!.AsArray().Any(r => r?["outbound"]?.ToString() == "block")
+    && missingSplit["dns"]!["rules"]!.AsArray().Any(r => r?["action"]?.ToString() == "reject"), "missing location blocks traffic and DNS");
+var splitXray = JsonNode.Parse(XrayConfigBuilder.Build(routeServer, new RoutingSettings(), true, "Ethernet", new[] { (routeServer, 22001, 22002) }))!;
+Check(splitXray["inbounds"]!.AsArray().Any(i => i?["port"]?.ToString() == "22001")
+    && splitXray["routing"]!["rules"]!.AsArray().Any(r => r?["outboundTag"]?.ToString() == "split-0"), "xray exposes a separate protected exit for a split location");
+var isolatedSplitCore = JsonNode.Parse(XrayConfigBuilder.Build(routeServer, new RoutingSettings(), true, "Ethernet",
+    new[] { (routeServer, 22003, 22004) }, 22001, 22002, 22005, 22006))!;
+Check(isolatedSplitCore["inbounds"]!.AsArray().Any(i => i?["port"]?.ToString() == "22001")
+    && isolatedSplitCore["inbounds"]!.AsArray().Any(i => i?["port"]?.ToString() == "22003")
+    && isolatedSplitCore["metrics"]!["listen"]!.ToString().EndsWith(":22005"), "split exits can run in a separate Xray process without main port conflicts");
+Check(Valid(Start(r => { r.Rules[0].ServerLink = splitLink; r.SplitPorts[splitLink] = 22001; })), "service accepts a split route and its local port");
+Check(!Valid(Start(r => { r.Rules[0].ServerLink = splitLink; r.Rules[0].Action = RoutingRule.Direct; })), "service rejects conflicting route targets");
+Check(!Valid(Start(r => { r.Rules[0].ServerLink = splitLink; r.SplitPorts[splitLink] = r.SocksPort; })), "service rejects a split port that conflicts with the main exit");
+var splitRequest = Start(r => { r.Rules[0].ServerLink = splitLink; r.SplitPorts[splitLink] = 22001; });
+var splitWire = System.Text.Json.JsonSerializer.Deserialize<ServiceRequest>(System.Text.Json.JsonSerializer.Serialize(splitRequest))!;
+Check(splitWire.Rules[0].ServerLink == splitLink && splitWire.SplitPorts[splitLink] == 22001, "split destination survives the service message");
 
 Check(new Tunnelka.Storage.AppData().AutoSwitch, "auto-switch is on by default");
 Check(System.Text.Json.JsonSerializer.Deserialize<Tunnelka.Storage.AppData>("{\"KillSwitch\":true}")!.AutoSwitch, "old settings without the field keep auto-switch on");

@@ -309,7 +309,7 @@ public sealed class Session : IDisposable
                 await Dialogs.AskCoreDownload(outdated);
         }
 
-        var result = await Connection.StartAsync(server, Data.Tun, Data.Routing, PingTarget.Url);
+        var result = await Connection.StartAsync(server, Data.Tun, Data.Routing, PingTarget.Url, Data.Servers);
         switch (result)
         {
             case ConnectResult.Ok:

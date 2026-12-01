@@ -14,8 +14,9 @@ public sealed class RoutingRuleList : StackPanel
     }
 
     public event Action<RoutingRule>? RuleRemoved;
+    public event Action<RoutingRule>? RouteChanged;
 
-    public void Show(IReadOnlyCollection<RoutingRule> rules, bool dimmed)
+    public void Show(IReadOnlyCollection<RoutingRule> rules, bool allVpn, IReadOnlyList<ProxyServer> servers, IReadOnlyList<SubscriptionInfo> profiles)
     {
         Children.Clear();
         if (rules.Count == 0)
@@ -26,8 +27,9 @@ public sealed class RoutingRuleList : StackPanel
 
         foreach (var rule in rules)
         {
-            var card = new RuleCard(rule, dimmed);
+            var card = new RuleCard(rule, allVpn && !rule.HasOverride, servers, profiles);
             card.DeleteClicked += (_, _) => RuleRemoved?.Invoke(rule);
+            card.RouteChanged += (_, _) => RouteChanged?.Invoke(rule);
             Children.Add(card);
         }
     }

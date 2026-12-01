@@ -19,6 +19,12 @@ public class RoutingRule
     public string? Action { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ServerLink { get; set; }
+
+    [JsonIgnore]
+    public bool HasOverride => Action is Proxy or Direct || !string.IsNullOrEmpty(ServerLink);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Enabled { get; set; }
 
     [JsonIgnore]

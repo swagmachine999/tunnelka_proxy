@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Tunnelka.Models;
+using Tunnelka.UI;
 
 namespace Tunnelka.Desktop;
 
@@ -12,27 +13,90 @@ public sealed class RuleCard : Border
     private const double SlotSize = 28;
 
     public event EventHandler? DeleteClicked;
+    public event EventHandler? RouteChanged;
 
-    public RuleCard(RoutingRule rule, bool dimmed)
+    public RuleCard(RoutingRule rule, bool dimmed, IReadOnlyList<ProxyServer> servers, IReadOnlyList<SubscriptionInfo> profiles)
     {
         Rule = rule;
         Classes.Add("card");
         Padding = new Thickness(16, 10);
         Margin = new Thickness(0);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
         var icon = BuildIcon(rule, dimmed);
         var name = BuildName(rule, dimmed);
+        var route = BuildRoute(rule, servers, profiles);
         var remove = BuildRemove();
         Grid.SetColumn(name, 1);
-        Grid.SetColumn(remove, 2);
+        Grid.SetColumn(route, 2);
+        Grid.SetColumn(remove, 3);
         grid.Children.Add(icon);
         grid.Children.Add(name);
+        grid.Children.Add(route);
         grid.Children.Add(remove);
         Child = grid;
     }
 
     public RoutingRule Rule { get; }
+
+    private Control BuildRoute(RoutingRule rule, IReadOnlyList<ProxyServer> servers, IReadOnlyList<SubscriptionInfo> profiles)
+    {
+        var selected = servers.FirstOrDefault(s => s.Link == rule.ServerLink);
+        var label = rule.ServerLink != null
+            ? selected == null ? L.T("Локация недоступна") : ServerText.CleanName(selected)
+            : rule.Action switch
+            {
+                RoutingRule.Proxy => L.T("Текущая локация"),
+                RoutingRule.Direct => L.T("Напрямую"),
+                _ => L.T("Общее правило")
+            };
+        var button = SettingsParts.Outline(label + " ▾");
+        button.MinWidth = 140;
+        button.MaxWidth = 195;
+        button.Content = new TextBlock { Text = label + " ▾", TextTrimming = TextTrimming.CharacterEllipsis };
+        button.HorizontalAlignment = HorizontalAlignment.Right;
+        button.Margin = new Thickness(8, 0);
+
+        var menu = new ContextMenu();
+        AddChoice(menu, L.T("Общее правило"), rule, null, null);
+        AddChoice(menu, L.T("Текущая локация"), rule, RoutingRule.Proxy, null);
+        AddChoice(menu, L.T("Напрямую"), rule, RoutingRule.Direct, null);
+
+        var grouped = servers.Where(s => s.Protocol != "auto" && !string.IsNullOrEmpty(s.Link))
+            .GroupBy(s => s.SubscriptionUrl ?? "", StringComparer.Ordinal);
+        foreach (var group in grouped)
+        {
+            var title = group.Key.Length == 0 ? L.T("Свои локации")
+                : profiles.FirstOrDefault(p => p.Url == group.Key)?.Title ?? L.T("Провайдер");
+            var provider = new MenuItem { Header = title };
+            foreach (var server in group.DistinctBy(s => s.Link))
+            {
+                var location = new MenuItem { Header = ServerText.CleanName(server) };
+                var link = server.Link;
+                location.Click += (_, _) => SetRoute(rule, null, link);
+                provider.Items.Add(location);
+            }
+            menu.Items.Add(provider);
+        }
+
+        button.ContextMenu = menu;
+        button.Click += (_, _) => menu.Open(button);
+        return button;
+    }
+
+    private void AddChoice(ContextMenu menu, string title, RoutingRule rule, string? action, string? link)
+    {
+        var item = new MenuItem { Header = title };
+        item.Click += (_, _) => SetRoute(rule, action, link);
+        menu.Items.Add(item);
+    }
+
+    private void SetRoute(RoutingRule rule, string? action, string? link)
+    {
+        rule.Action = action;
+        rule.ServerLink = link;
+        RouteChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private static Control BuildIcon(RoutingRule rule, bool dimmed)
     {

@@ -331,6 +331,19 @@ public static class L
         ["Всё через VPN"] = "Everything via VPN",
         ["Программы и сайты из списка идут напрямую, остальное через VPN"] = "Apps and sites from the list go direct, the rest goes through VPN",
         ["Список не действует, весь трафик идёт через VPN"] = "The list is not used, all traffic goes through VPN",
-        ["Через VPN идут только программы и сайты из списка"] = "Only apps and sites from the list go through VPN"
+        ["Через VPN идут только программы и сайты из списка"] = "Only apps and sites from the list go through VPN",
+        ["По умолчанию всё через VPN; отдельные назначения в списке действуют"] = "VPN is the default; individual assignments in the list still apply",
+        ["По умолчанию список идёт напрямую, остальное через VPN"] = "Listed items go direct by default; the rest goes through VPN",
+        ["По умолчанию через VPN идёт только список"] = "Only listed items use VPN by default",
+        ["Выбор отдельной локации для правила работает в режиме TUN"] = "A separate location for a rule works in TUN mode",
+        ["Локация недоступна"] = "Location unavailable",
+        ["Текущая локация"] = "Current location",
+        ["Напрямую"] = "Direct",
+        ["Общее правило"] = "General rule",
+        ["Свои локации"] = "My locations",
+        ["Провайдер"] = "Provider",
+        ["Локация правила Split Routing отсутствует; трафик этого правила заблокирован"] = "A Split Routing location is missing; traffic for that rule is blocked",
+        ["Split Routing: локальные выходы не запустились"] = "Split Routing: local exits did not start",
+        ["Не удалось запустить Split Routing: {0}"] = "Could not start Split Routing: {0}"
     };
 }

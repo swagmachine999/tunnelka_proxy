@@ -46,9 +46,11 @@ public static class XrayConfigBuilder
         }
     }
 
-    public static string Build(ProxyServer server, RoutingSettings routing, bool protectHttp = false, string? physicalInterface = null)
+    public static string Build(ProxyServer server, RoutingSettings routing, bool protectHttp = false, string? physicalInterface = null,
+        IReadOnlyList<(ProxyServer Server, int SocksPort, int RelayPort)>? splitServers = null,
+        int? primarySocksPort = null, int? httpPort = null, int? metricsPort = null, int? primaryRelayPort = null)
     {
-        var proxyOutbound = Outbound(server, "proxy", RelayPort, true);
+        var proxyOutbound = Outbound(server, "proxy", primaryRelayPort ?? RelayPort, true);
         BindOutbound(proxyOutbound, physicalInterface);
         var routingRules = new JsonArray
         {
@@ -70,7 +72,7 @@ public static class XrayConfigBuilder
         {
             ["log"] = new JsonObject { ["loglevel"] = "warning", ["access"] = "none" },
             ["stats"] = new JsonObject(),
-            ["metrics"] = new JsonObject { ["tag"] = "metrics", ["listen"] = $"127.0.0.1:{MetricsPort}" },
+            ["metrics"] = new JsonObject { ["tag"] = "metrics", ["listen"] = $"127.0.0.1:{metricsPort ?? MetricsPort}" },
             ["policy"] = new JsonObject
             {
                 ["system"] = new JsonObject
@@ -81,8 +83,8 @@ public static class XrayConfigBuilder
             },
             ["inbounds"] = new JsonArray
             {
-                Inbound("socks-in", "socks", SocksPort, SocksSettings()),
-                Inbound("http-in", "http", HttpPort, protectHttp ? HttpSettings() : new JsonObject())
+                Inbound("socks-in", "socks", primarySocksPort ?? SocksPort, SocksSettings()),
+                Inbound("http-in", "http", httpPort ?? HttpPort, protectHttp ? HttpSettings() : new JsonObject())
             },
             ["outbounds"] = new JsonArray
             {
@@ -96,6 +98,23 @@ public static class XrayConfigBuilder
                 ["rules"] = routingRules
             }
         };
+
+        if (splitServers != null)
+        {
+            for (var i = 0; i < splitServers.Count; i++)
+            {
+                var (splitServer, socksPort, relayPort) = splitServers[i];
+                var tag = "split-" + i;
+                var outbound = Outbound(splitServer, tag, relayPort, true);
+                BindOutbound(outbound, physicalInterface);
+                config["inbounds"]!.AsArray().Add(Inbound(tag + "-in", "socks", socksPort, SocksSettings()));
+                config["outbounds"]!.AsArray().Add(outbound);
+                routingRules.Insert(i, new JsonObject
+                {
+                    ["type"] = "field", ["inboundTag"] = new JsonArray(tag + "-in"), ["outboundTag"] = tag
+                });
+            }
+        }
 
         return config.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
@@ -120,7 +139,7 @@ public static class XrayConfigBuilder
 
     private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing)
     {
-        var node = new JsonObject { ["type"] = "field", ["outboundTag"] = routing.ListedAction == RoutingRule.Proxy ? "proxy" : "direct" };
+        var node = new JsonObject { ["type"] = "field", ["outboundTag"] = routing.ActionFor(rule) == RoutingRule.Proxy ? "proxy" : "direct" };
         if (rule.IsProcess)
             node["process"] = new JsonArray(JsonValue.Create(rule.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? rule.Target[..^4] : rule.Target));
         else if (RoutingValues.IsIp(rule.Value))
