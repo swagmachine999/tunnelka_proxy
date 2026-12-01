@@ -226,8 +226,8 @@ internal sealed class HeroStage : Control
     {
         var scale = geometry.Scale;
         using var position = context.PushTransform(Matrix.CreateTranslation(
-            geometry.Kitten.Center.X - 135 * scale, geometry.Kitten.Bottom - 15 * scale));
-        using var size = context.PushTransform(Matrix.CreateScale(scale, scale));
+            geometry.Kitten.Center.X - 135 * scale, geometry.Kitten.Bottom - 25 * scale));
+        using var size = context.PushTransform(Matrix.CreateScale(1.2 * scale, scale));
         var shadow = new SolidColorBrush(Color.FromArgb(115, 116, 164, 194));
         var snow = new SolidColorBrush(Color.FromArgb(235, 237, 248, 255));
         var highlight = new SolidColorBrush(Color.FromArgb(245, 255, 255, 255));
@@ -248,7 +248,7 @@ internal sealed class HeroStage : Control
     private static void DrawHolidayTree(DrawingContext context, HeroGeometry geometry)
     {
         var treeX = geometry.Kitten.Right + 7 * geometry.Scale;
-        var treeY = geometry.Kitten.Y + 12 * geometry.Scale;
+        var treeY = geometry.Kitten.Y + 38 * geometry.Scale;
         using var transform = context.PushTransform(Matrix.CreateTranslation(treeX, treeY));
         var pine = new SolidColorBrush(Color.Parse("#5BAF87"));
         var deepPine = new SolidColorBrush(Color.Parse("#378B72"));

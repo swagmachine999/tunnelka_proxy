@@ -81,13 +81,15 @@ public sealed class NewYearDecor : Control
                 context.DrawEllipse(frost, null, new Point(x + side * (8 + dot * 5), y + 14 + dot * 3), 1.2, 1.2);
         }
 
-        // Sparse branching snowflakes across the window, with three silhouettes.
+        // A fixed seed keeps the irregular scatter still while the lights shimmer.
+        var snowRandom = new Random(20261202);
         for (var i = 0; i < 36; i++)
         {
-            var x = 82 + (w - 100) * ((i * .61803398875) % 1);
-            var y = 55 + (h - 90) * ((i * .41421356237) % 1);
-            var snowColor = i % 4 == 0 ? ice : Brush(Color.Parse("#D8E9FF"), 65);
-            Snowflake(context, new Point(x, y), 4.5 + i % 4 * 1.25, snowColor, i % 3);
+            var x = 82 + (w - 100) * snowRandom.NextDouble();
+            var y = 55 + (h - 90) * snowRandom.NextDouble();
+            var radius = 4.5 + 4 * snowRandom.NextDouble();
+            var snowColor = snowRandom.Next(5) == 0 ? ice : Brush(Color.Parse("#D8E9FF"), 65);
+            Snowflake(context, new Point(x, y), radius, snowColor, snowRandom.Next(3));
         }
 
         // The garland hangs over the existing window without reserving layout space.
