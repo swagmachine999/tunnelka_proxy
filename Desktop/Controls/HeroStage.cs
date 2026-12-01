@@ -254,7 +254,7 @@ internal sealed class HeroStage : Control
         var deepPine = new SolidColorBrush(Color.Parse("#378B72"));
         var gold = new SolidColorBrush(Color.Parse("#F4C971"));
         context.DrawRectangle(new SolidColorBrush(Color.Parse("#9A6B61")), null,
-            new Rect(30, 75, 9, 20));
+            new Rect(30, 75, 9, 28));
         context.DrawGeometry(deepPine, null, Geometry.Parse("M34,8 L10,58 L58,58 Z"));
         context.DrawGeometry(pine, null, Geometry.Parse("M34,29 L2,83 L66,83 Z"));
         context.DrawGeometry(gold, null, Geometry.Parse("M34,0 L37,7 L44,8 L39,13 L40,20 L34,16 L28,20 L29,13 L24,8 L31,7 Z"));
