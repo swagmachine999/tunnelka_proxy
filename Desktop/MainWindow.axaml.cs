@@ -47,8 +47,12 @@ public partial class MainWindow : Window
         AvaloniaXamlLoader.Load(this);
         var holidayDecor = Part<NewYearDecor>("HolidayDecor");
         var lightsButton = Part<Button>("LightsButton");
-        ToolTip.SetTip(lightsButton, "Включить или выключить гирлянду");
-        lightsButton.Click += (_, _) => holidayDecor.ToggleLights();
+        ToolTip.SetTip(lightsButton, "Включить или выключить новогоднюю гирлянду");
+        lightsButton.Click += (_, _) =>
+        {
+            holidayDecor.ToggleLights();
+            lightsButton.Content = holidayDecor.LightsOn ? "✨ Гирлянда: вкл" : "☆ Гирлянда: выкл";
+        };
         _restoreTimer.Tick += (_, _) => RestoreIfRequested();
         Activated += (_, _) => TryOfferUpdate();
 

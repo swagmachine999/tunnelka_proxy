@@ -15,7 +15,7 @@ public sealed class NewYearDecor : Control
     {
         IsHitTestVisible = false;
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
-        _lights.Tick += (_, _) => { _phase += .18; InvalidateVisual(); };
+        _lights.Tick += (_, _) => { _phase += .24; InvalidateVisual(); };
     }
 
     public void ToggleLights()
@@ -83,20 +83,28 @@ public sealed class NewYearDecor : Control
 
         // A fixed seed keeps the irregular scatter still while the lights shimmer.
         var snowRandom = new Random(20261202);
+        var snowPositions = new List<Point>();
+        var minSpacing = Math.Clamp(Math.Sqrt((w - 100) * (h - 90) / 36) * .48, 55, 90);
         for (var i = 0; i < 36; i++)
         {
-            var x = 82 + (w - 100) * snowRandom.NextDouble();
-            var y = 55 + (h - 90) * snowRandom.NextDouble();
-            var radius = 4.5 + 4 * snowRandom.NextDouble();
-            var snowColor = snowRandom.Next(5) == 0 ? ice : Brush(Color.Parse("#D8E9FF"), 65);
-            Snowflake(context, new Point(x, y), radius, snowColor, snowRandom.Next(3));
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                var point = new Point(82 + (w - 100) * snowRandom.NextDouble(),
+                    55 + (h - 90) * snowRandom.NextDouble());
+                if (snowPositions.Any(other =>
+                    (other.X - point.X) * (other.X - point.X) +
+                    (other.Y - point.Y) * (other.Y - point.Y) < minSpacing * minSpacing))
+                    continue;
+
+                snowPositions.Add(point);
+                var radius = 4.5 + 4 * snowRandom.NextDouble();
+                var snowColor = snowRandom.Next(5) == 0 ? ice : Brush(Color.Parse("#D8E9FF"), 65);
+                Snowflake(context, point, radius, snowColor, snowRandom.Next(3));
+                break;
+            }
         }
 
         // The garland hangs over the existing window without reserving layout space.
-        context.DrawLine(new Pen(violet, 1.3), new Point(w - 23, 10), new Point(w - 18, 10));
-        context.DrawEllipse(ice, new Pen(violet, 1), new Point(w - 10, 10), 7, 7);
-        context.DrawEllipse(violet, null, new Point(w - 13, 8), 1, 1.5);
-        context.DrawEllipse(violet, null, new Point(w - 7, 8), 1, 1.5);
         for (var x = 72.0; x < w - 15; x += 5)
         {
             var y = WireY(x);
@@ -115,13 +123,22 @@ public sealed class NewYearDecor : Control
         {
             var y = WireY(x);
             var color = bulbs[bulbIndex % bulbs.Length];
-            var brightness = LightsOn ? .82 + .18 * Math.Sin(_phase + bulbIndex * 1.1) : .12;
+            var shimmer = LightsOn ? .5 + .5 * Math.Sin(_phase + bulbIndex * 1.1) : 0;
+            var brightness = LightsOn ? .72 + .28 * shimmer : .12;
             context.DrawLine(new Pen(pine, 1.3), new Point(x, y), new Point(x, y + 8));
-            context.DrawEllipse(Brush(color, (byte)(58 * brightness)), null, new Point(x, y + 15), 17, 17);
-            context.DrawEllipse(Brush(color, (byte)(105 * brightness)), null, new Point(x, y + 15), 11, 11);
+            context.DrawEllipse(Brush(color, (byte)((45 + 55 * shimmer) * brightness)), null,
+                new Point(x, y + 15), 20, 20);
+            context.DrawEllipse(Brush(color, (byte)((100 + 80 * shimmer) * brightness)), null,
+                new Point(x, y + 15), 12, 12);
             context.DrawEllipse(Brush(color, (byte)(255 * brightness)), null, new Point(x, y + 15), 6.8, 8);
             context.DrawEllipse(Brush(Color.Parse("#FFFFFF"), (byte)(230 * brightness)), null,
                 new Point(x - 2, y + 11), 2, 2.4);
+            if (shimmer > .65)
+            {
+                var glint = new Pen(Brush(Colors.White, (byte)(115 * shimmer)), 1);
+                context.DrawLine(glint, new Point(x - 11, y + 15), new Point(x - 7, y + 15));
+                context.DrawLine(glint, new Point(x + 7, y + 15), new Point(x + 11, y + 15));
+            }
         }
 
     }

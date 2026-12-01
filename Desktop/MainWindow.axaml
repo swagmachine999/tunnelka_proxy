@@ -38,9 +38,10 @@
 
       <Panel x:Name="HeroHost" Grid.Column="2" />
       <controls:NewYearDecor x:Name="HolidayDecor" Grid.ColumnSpan="3" IsHitTestVisible="False" />
-      <Button x:Name="LightsButton" Grid.Column="2" Content="🔌" FontSize="11"
-              Width="22" Height="18" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,20,0"
-              Background="Transparent" BorderThickness="0" />
+      <Button x:Name="LightsButton" Grid.Column="2" Classes="soft"
+              Content="✨ Гирлянда: вкл" FontSize="12" Width="166" Height="34"
+              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,80,24,0"
+              Padding="12,6" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" />
       </Grid>
     </DockPanel>
   </LayoutTransformControl>
