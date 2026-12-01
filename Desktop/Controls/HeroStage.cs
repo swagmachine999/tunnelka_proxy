@@ -212,8 +212,8 @@ internal sealed class HeroStage : Control
 
         DrawRipples(context, geometry);
         DrawPower(context, geometry);
-        DrawHolidaySnow(context, geometry);
         DrawHolidayTree(context, geometry);
+        DrawHolidaySnow(context, geometry);
         KittenPainter.Draw(context, geometry.Kitten, _pose, _time, _accent, _accentStrong, _pink);
         var greeting = new FormattedText("С наступающим Новым годом!", CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, Face, 16 * geometry.Scale,
