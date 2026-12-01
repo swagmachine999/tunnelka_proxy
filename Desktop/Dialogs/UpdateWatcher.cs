@@ -6,21 +6,24 @@ namespace Tunnelka.Desktop;
 public sealed class UpdateWatcher : IDisposable
 {
     private static readonly TimeSpan FirstCheck = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan Repeat = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan Repeat = TimeSpan.FromHours(6);
 
-    private static readonly TimeSpan Retry = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Retry = TimeSpan.FromHours(6);
 
     private static Version? _offered;
 
     private readonly Func<int?> _proxyPort;
     private readonly Action<UpdateInfo> _offer;
     private readonly DispatcherTimer _timer = new() { Interval = FirstCheck };
+    private readonly DispatcherTimer _offerTimer = new();
+    private UpdateInfo? _pending;
     private bool _disposed;
     public UpdateWatcher(Func<int?> proxyPort, Action<UpdateInfo> offer)
     {
         _proxyPort = proxyPort;
         _offer = offer;
         _timer.Tick += async (_, _) => await Check();
+        _offerTimer.Tick += (_, _) => OfferPending();
     }
 
     public void Start()
@@ -33,6 +36,7 @@ public sealed class UpdateWatcher : IDisposable
     {
         _disposed = true;
         _timer.Stop();
+        _offerTimer.Stop();
     }
 
     private async Task Check()
@@ -45,19 +49,23 @@ public sealed class UpdateWatcher : IDisposable
             if (update == null || update.Version == _offered)
                 return;
 
-            var remaining = UpdateService.DelayUntilOffer(update.PublishedAt, DateTimeOffset.UtcNow);
-            if (remaining > TimeSpan.Zero)
-            {
-                _timer.Interval = remaining < Repeat ? remaining : Repeat;
-                return;
-            }
-
             if (update.DownloadUrl.Length == 0)
             {
                 _timer.Interval = Retry;
                 return;
             }
 
+            var remaining = UpdateService.DelayUntilOffer(update.PublishedAt, DateTimeOffset.UtcNow);
+            if (remaining > TimeSpan.Zero)
+            {
+                _pending = update;
+                _offerTimer.Interval = remaining;
+                _offerTimer.Start();
+                return;
+            }
+
+            _offerTimer.Stop();
+            _pending = null;
             _offered = update.Version;
             _offer(update);
         }
@@ -70,5 +78,16 @@ public sealed class UpdateWatcher : IDisposable
             if (!_disposed)
                 _timer.Start();
         }
+    }
+
+    private void OfferPending()
+    {
+        _offerTimer.Stop();
+        if (_disposed || _pending is not { } update || update.Version == _offered)
+            return;
+
+        _pending = null;
+        _offered = update.Version;
+        _offer(update);
     }
 }
