@@ -37,6 +37,7 @@
       </Border>
 
       <Panel x:Name="HeroHost" Grid.Column="2" />
+      <controls:NewYearDecor Grid.ColumnSpan="3" IsHitTestVisible="False" />
       </Grid>
     </DockPanel>
   </LayoutTransformControl>
