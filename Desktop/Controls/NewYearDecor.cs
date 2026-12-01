@@ -142,6 +142,17 @@ public sealed class NewYearDecor : Control
             }
         }
 
+        // A hanging pull cord ends at the clickable ornament above the main panel.
+        var cordX = w - 251;
+        var cordTop = WireY(cordX);
+        var cordBottom = LightsOn ? 108 : 126;
+        var cord = new Pen(Brush(Color.Parse("#D8C8A8"), 225), 1.8);
+        context.DrawEllipse(Brush(Color.Parse("#F9D783"), 230), null,
+            new Point(cordX, cordTop + 1), 3.2, 3.2);
+        context.DrawLine(cord, new Point(cordX, cordTop + 4), new Point(cordX - 2, 48));
+        context.DrawLine(cord, new Point(cordX - 2, 48), new Point(cordX + 1, 76));
+        context.DrawLine(cord, new Point(cordX + 1, 76), new Point(cordX, cordBottom));
+
     }
 
     private static double WireY(double x) => 5 + 8 * (1 - Math.Cos((x - 72) * Math.PI * 2 / 260));
