@@ -141,6 +141,9 @@ public partial class MainWindow : Window
 
     private void ShowPage(Page page)
     {
+        if (page == Page.About)
+            _about.RefreshHwid();
+
         foreach (var pair in _pages)
             pair.Value.IsVisible = pair.Key == page;
 

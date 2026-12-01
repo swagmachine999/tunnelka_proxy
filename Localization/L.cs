@@ -50,8 +50,8 @@ public static class L
         ["Нажми, чтобы скопировать HWID"] = "Click to copy HWID",
         ["HWID скопирован"] = "HWID copied",
         ["Не удалось скопировать HWID"] = "Could not copy HWID",
-        ["Случайный ID установки. Имя компьютера и версия Windows не передаются. Изменение настройки действует при следующем обновлении подписки."] =
-            "Random installation ID. Computer name and Windows version are not sent. The setting takes effect on the next subscription refresh.",
+        ["Split Routing: добавь программу или сайт, затем выбери для правила провайдера и локацию."] =
+            "Split Routing: add an app or site, then choose a provider and location for its rule.",
         ["Добавить ключ"] = "Add key",
         ["Поиск сервера"] = "Search servers",
         ["Проверить пинг всех серверов"] = "Ping all servers",

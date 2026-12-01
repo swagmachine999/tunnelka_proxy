@@ -38,7 +38,12 @@ public sealed class RoutingPage : UserControl
         rules.Add(SettingsParts.Divider());
         rules.Add(_list);
 
-        Content = new StackPanel { Spacing = 12, Children = { _reconnectStrip, _tunStrip, _splitTunStrip, _modes, rules } };
+        Content = new StackPanel { Spacing = 12, Children =
+        {
+            _reconnectStrip, _tunStrip, _splitTunStrip, _modes,
+            SettingsParts.Caption(L.T("Split Routing: добавь программу или сайт, затем выбери для правила провайдера и локацию.")),
+            rules
+        } };
         Refresh();
         ShowReconnectHint(reconnectHint);
     }
