@@ -106,10 +106,11 @@ public sealed class NewYearDecor : Control
         }
 
         // The garland hangs over the existing window without reserving layout space.
-        for (var x = 72.0; x < w - 15; x += 5)
+        for (var x = 72.0; x < w; x += 5)
         {
             var y = WireY(x);
-            context.DrawLine(new Pen(pine, 2.4), new Point(x, y), new Point(x + 5, WireY(x + 5)));
+            var nextX = Math.Min(x + 5, w);
+            context.DrawLine(new Pen(pine, 2.4), new Point(x, y), new Point(nextX, WireY(nextX)));
             if ((int)x % 15 < 5)
             {
                 context.DrawLine(new Pen(pine, 1), new Point(x, y), new Point(x - 4, y + 5));
@@ -119,9 +120,11 @@ public sealed class NewYearDecor : Control
 
         var bulbs = new[] { Color.Parse("#FFD35A"), Color.Parse("#FF668B"),
             Color.Parse("#6DE8FF"), Color.Parse("#A983FF"), Color.Parse("#8CF484") };
-        var bulbIndex = 0;
-        for (var x = 114.0; x < w - 20; x += 86, bulbIndex++)
+        var bulbCount = Math.Max(2, (int)Math.Round((w - 136) / 86) + 1);
+        var bulbSpacing = (w - 136) / (bulbCount - 1);
+        for (var bulbIndex = 0; bulbIndex < bulbCount; bulbIndex++)
         {
+            var x = 114 + bulbIndex * bulbSpacing;
             var y = WireY(x);
             var color = bulbs[bulbIndex % bulbs.Length];
             var shimmer = LightsOn ? .5 + .5 * Math.Sin(_phase + bulbIndex * 1.1) : 0;
