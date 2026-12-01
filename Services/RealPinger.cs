@@ -152,25 +152,33 @@ public static class RealPinger
         }
     }
 
-    private static async Task<int> Measure(int port, string url)
+    internal static async Task<int> Measure(int port, string url, int timeoutMs = TimeoutMs)
     {
         using var handler = new HttpClientHandler
         {
             Proxy = new WebProxy($"http://127.0.0.1:{port}"),
             UseProxy = true
         };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(TimeoutMs) };
+        using var client = new HttpClient(handler);
+        using var budget = new CancellationTokenSource(timeoutMs);
 
         var best = -1;
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            if (budget.IsCancellationRequested)
+                break;
+
             try
             {
                 var timer = Stopwatch.StartNew();
-                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
                 var ms = (int)timer.ElapsedMilliseconds;
                 if ((int)response.StatusCode < 500 && (best < 0 || ms < best))
                     best = ms;
+            }
+            catch (OperationCanceledException) when (budget.IsCancellationRequested)
+            {
+                break;
             }
             catch (Exception)
             {

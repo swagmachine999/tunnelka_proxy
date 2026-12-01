@@ -401,6 +401,17 @@ Check(!System.Text.Json.JsonSerializer.Deserialize<Tunnelka.Storage.AppData>("{\
 
 Check(PingOrder.Delay(0) == 0 && PingOrder.Delay(3) == 3 * PingOrder.StepMs, "ping starts are spaced in list order");
 Check(PingOrder.Delay(100000) == PingOrder.MaxMs, "ping spacing is capped");
+using (var stalledProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+{
+    stalledProxy.Start();
+    var pending = stalledProxy.AcceptTcpClientAsync();
+    var port = ((System.Net.IPEndPoint)stalledProxy.LocalEndpoint).Port;
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    var pingResult = await RealPinger.Measure(port, PingTarget.Url, 250);
+    Check(pingResult == -1 && timer.Elapsed < TimeSpan.FromSeconds(1), "ping retries share one timeout budget");
+    if (pending.IsCompletedSuccessfully)
+        pending.Result.Dispose();
+}
 var pingOrderSettings = new Settings(appLog);
 pingOrderSettings.Data.Profiles.Clear();
 pingOrderSettings.Data.Servers.Clear();

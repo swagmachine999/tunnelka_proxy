@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -365,8 +366,13 @@ public sealed class ConnectionService : IDisposable
                 if (!File.Exists(XrayRunner.SingBoxPath))
                     return ConnectResult.SingBoxMissing;
                 var physical = NetworkAdapters.Physical();
-                var resolved = relays.Select(r => r.Server).Distinct()
-                    .ToDictionary(s => s, s => ResolveRelayAddress(s.Address));
+                var resolved = new ConcurrentDictionary<ProxyServer, string>();
+                Parallel.ForEach(relays.Select(r => r.Server).Distinct(),
+                    new ParallelOptions { MaxDegreeOfParallelism = 4 }, server =>
+                    {
+                        if (ResolveRelayAddress(server.Address) is { } address)
+                            resolved[server] = address;
+                    });
                 _splitRelay.Start(SingBoxRelay.Build(relays, true, physical,
                     s => resolved.TryGetValue(s, out var address) ? address : null));
                 if (!relays.All(r => _splitRelay.WaitForPort(r.Port, 5000)))
@@ -467,15 +473,28 @@ public sealed class ConnectionService : IDisposable
         }
 
         var probe = ServerWatchdog.TunnelProbe(() => XrayConfigBuilder.HttpPort, () => url);
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            if (probe("", 0, CancellationToken.None).GetAwaiter().GetResult())
+            if (budget.IsCancellationRequested)
+                break;
+
+            try
             {
-                _log.Write(L.F("Проверка доступа через VPN: {0} мс",
-                    (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
-                return true;
+                if (probe("", 0, budget.Token).GetAwaiter().GetResult())
+                {
+                    _log.Write(L.F("Проверка доступа через VPN: {0} мс",
+                        (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+                    return true;
+                }
             }
-            Thread.Sleep(300);
+            catch (OperationCanceledException) when (budget.IsCancellationRequested)
+            {
+                break;
+            }
+
+            if (attempt == 0 && !budget.IsCancellationRequested)
+                Thread.Sleep(300);
         }
 
         _log.Write(L.T("Сервер запущен, но запросы через него не проходят"));
