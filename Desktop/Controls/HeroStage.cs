@@ -212,10 +212,13 @@ internal sealed class HeroStage : Control
 
         DrawRipples(context, geometry);
         DrawPower(context, geometry);
+        var snow = new SolidColorBrush(Color.FromArgb(85, 235, 248, 255));
+        context.DrawEllipse(snow, null, new Point(width / 2, geometry.Kitten.Bottom - 3 * geometry.Scale),
+            155 * geometry.Scale, 13 * geometry.Scale);
         DrawHolidayTree(context, geometry);
         KittenPainter.Draw(context, geometry.Kitten, _pose, _time, _accent, _accentStrong, _pink);
-        var greeting = new FormattedText("Merry Christmas!", CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, Face, 18 * geometry.Scale,
+        var greeting = new FormattedText("С наступающим Новым годом!", CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, Face, 16 * geometry.Scale,
             new SolidColorBrush(Color.Parse("#E8BD70")));
         context.DrawText(greeting, new Point((width - greeting.Width) / 2,
             geometry.Kitten.Y - 36 * geometry.Scale));
@@ -223,8 +226,8 @@ internal sealed class HeroStage : Control
 
     private static void DrawHolidayTree(DrawingContext context, HeroGeometry geometry)
     {
-        var treeX = geometry.Kitten.Right - 8 * geometry.Scale;
-        var treeY = geometry.Kitten.Y + 24 * geometry.Scale;
+        var treeX = geometry.Kitten.Right + 7 * geometry.Scale;
+        var treeY = geometry.Kitten.Y + 12 * geometry.Scale;
         using var transform = context.PushTransform(Matrix.CreateTranslation(treeX, treeY));
         var pine = new SolidColorBrush(Color.Parse("#5BAF87"));
         var deepPine = new SolidColorBrush(Color.Parse("#378B72"));
