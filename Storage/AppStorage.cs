@@ -102,11 +102,11 @@ public static class AppStorage
         UiScaleMigration.Apply(data);
     }
 
-    private static void MigrateRouting(AppData data)
+    internal static void MigrateRouting(AppData data)
     {
         var routing = data.Routing;
         var legacy = data.LegacyRules ?? new List<RoutingRule>();
-        if (data.LegacyRules == null && routing.LegacyEnabled == null && routing.Rules.All(r => r.Action == null))
+        if (data.LegacyRules == null && routing.LegacyEnabled == null)
             return;
 
         var source = legacy.Where(r => r.Enabled != false).Concat(routing.Rules)

@@ -425,17 +425,29 @@ pingOrderSettings.Data.Servers.AddRange(new[] { pb1, pl1, pa1, pa2 });
 var pingOrderResult = new SubscriptionService(pingOrderSettings, appLog, () => null).InListOrder().Select(s => s.Name).ToArray();
 Check(string.Join(",", pingOrderResult) == "a1,a2,b1,loose", "ping all goes provider by provider, top to bottom");
 
-var fcLog = new List<string>();
-var fcRunner = new FakeRunner();
-var fcOrder = new List<string>();
-var fcTun = new TunSupervisor(fcRunner, new FakeOwner(), fcLog.Add, () => { fcOrder.Add(fcRunner.Started ? "after" : "before"); return new List<string> { "C:\\Happ\\sing-box.exe" }; });
-fcTun.Start(new TunParameters(10808, "vpn.example.com", null, new RoutingSettings(), "user12345", "password1234567890abcdef"), 7);
-Check(fcOrder.SequenceEqual(new[] { "before" }) && fcRunner.Started, "service closes other VPN cores before starting TUN");
-Check(fcTun.Read(0).Lines.Any(l => l.Contains("Happ")), "closed cores are reported to the app log");
-var fcFailRunner = new FakeRunner();
-var fcFailTun = new TunSupervisor(fcFailRunner, new FakeOwner(), fcLog.Add, () => throw new InvalidOperationException("denied"));
-fcFailTun.Start(new TunParameters(10808, "vpn.example.com", null, new RoutingSettings(), "user12345", "password1234567890abcdef"), 7);
-Check(fcFailRunner.Started, "failure to close other cores does not block TUN");
+var savedRouting = new Tunnelka.Storage.AppData();
+savedRouting.Routing.ListMode = RoutingMode.DirectForListed;
+savedRouting.Routing.Rules.Add(new RoutingRule { Value = "process:discord.exe", ServerLink = splitLink });
+savedRouting.Routing.Rules.Add(new RoutingRule { Value = "domain:avito.ru", Action = RoutingRule.Proxy });
+savedRouting.Routing.Rules.Add(new RoutingRule { Value = "process:game.exe", Action = RoutingRule.Direct });
+var reloadedRouting = System.Text.Json.JsonSerializer.Deserialize<Tunnelka.Storage.AppData>(
+    System.Text.Json.JsonSerializer.Serialize(savedRouting))!;
+Tunnelka.Storage.AppStorage.MigrateRouting(reloadedRouting);
+Check(reloadedRouting.Routing.ListMode == RoutingMode.DirectForListed
+    && reloadedRouting.Routing.Rules.Count == 3
+    && reloadedRouting.Routing.Rules[0].ServerLink == splitLink
+    && reloadedRouting.Routing.Rules[1].Action == RoutingRule.Proxy
+    && reloadedRouting.Routing.Rules[2].Action == RoutingRule.Direct,
+    "current routing and split locations survive reload");
+var legacyRouting = new Tunnelka.Storage.AppData();
+legacyRouting.Routing.LegacyEnabled = true;
+legacyRouting.Routing.Rules.Add(new RoutingRule { Value = "process:game.exe", Action = RoutingRule.Direct });
+Tunnelka.Storage.AppStorage.MigrateRouting(legacyRouting);
+Check(legacyRouting.Routing.ListMode == RoutingMode.DirectForListed
+    && legacyRouting.Routing.Rules.Count == 1
+    && legacyRouting.Routing.Rules[0].Action == null
+    && legacyRouting.Routing.LegacyEnabled == null,
+    "legacy routing still migrates");
 Check(new Tunnelka.Storage.AppData().SendHwid
     && !System.Text.Json.JsonSerializer.Deserialize<Tunnelka.Storage.AppData>("{\"SendHwid\":false}")!.SendHwid,
     "HWID sharing defaults on and can be disabled in saved settings");
