@@ -18,12 +18,21 @@ public sealed class NewYearDecor : Control
         _lights.Tick += (_, _) => { _phase += .18; InvalidateVisual(); };
     }
 
-    public void ToggleLights() { LightsOn = !LightsOn; InvalidateVisual(); }
+    public void ToggleLights()
+    {
+        LightsOn = !LightsOn;
+        if (LightsOn)
+            _lights.Start();
+        else
+            _lights.Stop();
+        InvalidateVisual();
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _lights.Start();
+        if (LightsOn)
+            _lights.Start();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -39,33 +48,57 @@ public sealed class NewYearDecor : Control
         if (w < 300 || h < 300)
             return;
 
-        var pine = Brush(Ui.Color(this, "MintColor"), 190);
-        var pink = Brush(Ui.Color(this, "PinkColor"), 220);
-        var violet = Brush(Ui.Color(this, "AccentStrongColor"), 195);
-        var gold = Brush(Color.Parse("#E8BD70"), 225);
-        var ice = Brush(Color.Parse("#9BD6EA"), 175);
+        var pine = Brush(Color.Parse("#4FCD91"), 230);
+        var violet = Brush(Ui.Color(this, "AccentStrongColor"), 205);
+        var ice = Brush(Color.Parse("#75DFFF"), 225);
 
-        // The clickable plug in the top-left connects to this small socket.
-        context.DrawLine(new Pen(violet, 1.5), new Point(52, 22), new Point(59, 22));
-        context.DrawEllipse(ice, new Pen(violet, 1), new Point(68, 22), 8, 8);
-        context.DrawEllipse(violet, null, new Point(65, 20), 1.1, 1.8);
-        context.DrawEllipse(violet, null, new Point(71, 20), 1.1, 1.8);
-
-        // Frosted window pattern on the navigation rail: about 80% transparent.
-        var frost = Brush(Color.Parse("#D7ECF7"), 50);
-        for (var i = 0; i < 9; i++)
+        // Winter ornament stays inside the narrow navigation rail.
+        var frost = Brush(Color.Parse("#DCEFFF"), 52);
+        var frostPen = new Pen(frost, 1.35);
+        for (var y = 85.0; y < h - 55; y += 3)
         {
-            var y = 65 + i * (h - 110) / 8;
-            Snowflake(context, new Point(i % 2 == 0 ? 13 : 57, y), 8 + i % 3 * 3, frost);
-            context.DrawLine(new Pen(frost, 1), new Point(i % 2 == 0 ? 0 : 68, y - 15),
-                new Point(i % 2 == 0 ? 19 : 49, y + 13));
+            var x = 33 + 13 * Math.Sin(y / 65);
+            var nextY = Math.Min(y + 3, h - 55);
+            var nextX = 33 + 13 * Math.Sin(nextY / 65);
+            context.DrawLine(frostPen, new Point(x, y), new Point(nextX, nextY));
+        }
+        for (var i = 0; i < 7; i++)
+        {
+            var y = 115 + i * (h - 195) / 6;
+            var x = 33 + 13 * Math.Sin(y / 65);
+            var side = i % 2 == 0 ? -1 : 1;
+            for (var step = 0; step < 20; step++)
+            {
+                var a = step * Math.PI / 13;
+                var b = (step + 1) * Math.PI / 13;
+                var r = 2 + step * .7;
+                context.DrawLine(frostPen,
+                    new Point(x + side * r * Math.Cos(a), y - r * Math.Sin(a)),
+                    new Point(x + side * (r + .7) * Math.Cos(b), y - (r + .7) * Math.Sin(b)));
+            }
+            Snowflake(context, new Point(side < 0 ? 14 : 54, y + 23), 8 + i % 3 * 2, frost, i % 3);
+            for (var dot = 0; dot < 4; dot++)
+                context.DrawEllipse(frost, null, new Point(x + side * (8 + dot * 5), y + 14 + dot * 3), 1.2, 1.2);
         }
 
-        // A deeper suspended wire has room in its own 44 px strip.
+        // Sparse branching snowflakes across the window, with three silhouettes.
+        for (var i = 0; i < 28; i++)
+        {
+            var x = 82 + (w - 100) * ((i * .61803398875) % 1);
+            var y = 55 + (h - 90) * ((i * .41421356237) % 1);
+            var snowColor = i % 4 == 0 ? ice : Brush(Color.Parse("#D8E9FF"), 65);
+            Snowflake(context, new Point(x, y), 4.5 + i % 4 * 1.25, snowColor, i % 3);
+        }
+
+        // The garland hangs over the existing window without reserving layout space.
+        context.DrawLine(new Pen(violet, 1.3), new Point(52, 10), new Point(59, 10));
+        context.DrawEllipse(ice, new Pen(violet, 1), new Point(68, 10), 7, 7);
+        context.DrawEllipse(violet, null, new Point(65, 8), 1, 1.5);
+        context.DrawEllipse(violet, null, new Point(71, 8), 1, 1.5);
         for (var x = 72.0; x < w - 15; x += 5)
         {
             var y = WireY(x);
-            context.DrawLine(new Pen(pine, 1.8), new Point(x, y), new Point(x + 5, WireY(x + 5)));
+            context.DrawLine(new Pen(pine, 2.4), new Point(x, y), new Point(x + 5, WireY(x + 5)));
             if ((int)x % 15 < 5)
             {
                 context.DrawLine(new Pen(pine, 1), new Point(x, y), new Point(x - 4, y + 5));
@@ -73,50 +106,47 @@ public sealed class NewYearDecor : Control
             }
         }
 
-        var bulbs = new IBrush[] { gold, pink, ice, violet };
+        var bulbs = new[] { Color.Parse("#FFD35A"), Color.Parse("#FF668B"),
+            Color.Parse("#6DE8FF"), Color.Parse("#A983FF"), Color.Parse("#8CF484") };
         var bulbIndex = 0;
-        for (var x = 114.0; x < w - 20; x += 92, bulbIndex++)
+        for (var x = 114.0; x < w - 20; x += 86, bulbIndex++)
         {
             var y = WireY(x);
-            var color = ((SolidColorBrush)bulbs[bulbIndex % bulbs.Length]).Color;
-            var brightness = LightsOn ? .62 + .38 * Math.Sin(_phase + bulbIndex * 1.3) : .15;
+            var color = bulbs[bulbIndex % bulbs.Length];
+            var brightness = LightsOn ? .82 + .18 * Math.Sin(_phase + bulbIndex * 1.1) : .12;
             context.DrawLine(new Pen(pine, 1.3), new Point(x, y), new Point(x, y + 8));
-            context.DrawEllipse(Brush(color, (byte)(55 * brightness)), null, new Point(x, y + 15), 12, 12);
-            context.DrawEllipse(Brush(color, (byte)(245 * brightness)), null, new Point(x, y + 15), 6.2, 7.2);
-            context.DrawEllipse(Brush(Color.Parse("#FFFFFF"), (byte)(200 * brightness)), null,
-                new Point(x - 2, y + 12), 1.5, 1.5);
+            context.DrawEllipse(Brush(color, (byte)(58 * brightness)), null, new Point(x, y + 15), 17, 17);
+            context.DrawEllipse(Brush(color, (byte)(105 * brightness)), null, new Point(x, y + 15), 11, 11);
+            context.DrawEllipse(Brush(color, (byte)(255 * brightness)), null, new Point(x, y + 15), 6.8, 8);
+            context.DrawEllipse(Brush(Color.Parse("#FFFFFF"), (byte)(230 * brightness)), null,
+                new Point(x - 2, y + 11), 2, 2.4);
         }
 
-        // Decorations sit at panel edges, leaving text, buttons and server rows clear.
-        Snowflake(context, new Point(79, h * .22), 6, ice);
-        Snowflake(context, new Point(64, h * .49), 4, violet);
-        Snowflake(context, new Point(w - 18, h * .29), 7, ice);
-        Snowflake(context, new Point(w - 28, h * .68), 5, pink);
-        Snowflake(context, new Point(w * .43, h - 17), 5, ice);
-        Snowflake(context, new Point(w * .73, h - 21), 4, gold);
-        for (var i = 0; i < 24; i++)
-        {
-            var x = i % 2 == 0 ? 75 + (i % 3) * 9 : w - 18 - (i % 3) * 8;
-            var y = 80 + i * (h - 150) / 24;
-            Snowflake(context, new Point(x, y), 2.8 + i % 3, i % 3 == 0 ? ice : violet);
-        }
-
-        context.DrawEllipse(gold, null, new Point(34, h - 31), 3, 3);
-        context.DrawEllipse(pink, null, new Point(49, h - 47), 2, 2);
-        context.DrawEllipse(ice, null, new Point(w - 14, h - 32), 2.5, 2.5);
     }
 
-    private static double WireY(double x) => 7 + 11 * (1 - Math.Cos((x - 72) * Math.PI * 2 / 260));
+    private static double WireY(double x) => 5 + 8 * (1 - Math.Cos((x - 72) * Math.PI * 2 / 260));
 
-    private static void Snowflake(DrawingContext context, Point center, double radius, IBrush brush)
+    private static void Snowflake(DrawingContext context, Point center, double radius, IBrush brush, int style)
     {
-        var pen = new Pen(brush, 1.3);
-        for (var i = 0; i < 3; i++)
+        var pen = new Pen(brush, style == 1 ? 1.6 : 1.2);
+        for (var arm = 0; arm < 6; arm++)
         {
-            var angle = i * Math.PI / 3;
-            var dx = Math.Cos(angle) * radius;
-            var dy = Math.Sin(angle) * radius;
-            context.DrawLine(pen, new Point(center.X - dx, center.Y - dy), new Point(center.X + dx, center.Y + dy));
+            var angle = arm * Math.PI / 3;
+            var ux = Math.Cos(angle);
+            var uy = Math.Sin(angle);
+            context.DrawLine(pen, center, new Point(center.X + ux * radius, center.Y + uy * radius));
+            var branches = style == 2 ? 2 : 1;
+            for (var branch = 0; branch < branches; branch++)
+            {
+                var distance = radius * (.53 + branch * .25);
+                var spread = radius * (style == 0 ? .28 : .23) * (1 - branch * .35);
+                var bx = center.X + ux * distance;
+                var by = center.Y + uy * distance;
+                context.DrawLine(pen, new Point(bx, by),
+                    new Point(bx - ux * spread + uy * spread, by - uy * spread - ux * spread));
+                context.DrawLine(pen, new Point(bx, by),
+                    new Point(bx - ux * spread - uy * spread, by - uy * spread + ux * spread));
+            }
         }
     }
 
