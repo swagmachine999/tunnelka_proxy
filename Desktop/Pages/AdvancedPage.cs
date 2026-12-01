@@ -52,7 +52,7 @@ public sealed class AdvancedPage : UserControl
             data.SendHwid = on;
             session.Save();
         });
-        panel.Children.Add(Ui.Row(L.T("Передавать HWID"), L.T("Для провайдеров с ограничением числа устройств"), sendHwid, out _, out _));
+        panel.Children.Add(Ui.Row(L.T("Передавать HWID"), L.T("Идентификатор устройства"), sendHwid, out _, out _));
 
         Content = panel;
     }

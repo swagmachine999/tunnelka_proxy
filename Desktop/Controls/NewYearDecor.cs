@@ -25,25 +25,24 @@ public sealed class NewYearDecor : Control
         var gold = Brush(Color.Parse("#E8BD70"), 225);
         var ice = Brush(Color.Parse("#9BD6EA"), 175);
 
-        // A thin garland stays above page headings and the connection controls.
+        // Evergreen branches and warm lights stay above page headings.
         for (var x = 70.0; x < w - 20; x += 7)
         {
-            var y = 7 + 4 * Math.Sin((x - 70) * Math.PI * 2 / 270);
-            context.DrawLine(new Pen(pine, 1.7), new Point(x, y), new Point(x + 7, y + 1));
-            if (((int)(x - 70) / 7) % 4 == 0)
-            {
-                context.DrawLine(new Pen(pine, 1), new Point(x, y), new Point(x - 5, y + 7));
-                context.DrawLine(new Pen(pine, 1), new Point(x, y), new Point(x + 5, y + 7));
-            }
+            var y = 8 + 5 * Math.Sin((x - 70) * Math.PI * 2 / 270);
+            context.DrawLine(new Pen(pine, 2.2), new Point(x, y), new Point(x + 7, y + 1));
+            context.DrawEllipse(pine, null, new Point(x - 2, y + 4), 5, 2.2);
+            context.DrawEllipse(pine, null, new Point(x + 3, y + 6), 4, 2);
         }
 
         var bulbs = new IBrush[] { gold, pink, ice, violet };
         var bulbIndex = 0;
         for (var x = 99.0; x < w - 20; x += 83, bulbIndex++)
         {
-            var y = 9 + 4 * Math.Sin((x - 70) * Math.PI * 2 / 270);
-            context.DrawLine(new Pen(pine, 1), new Point(x, y), new Point(x, y + 8));
-            context.DrawEllipse(bulbs[bulbIndex % bulbs.Length], null, new Point(x, y + 11), 3.2, 4.2);
+            var y = 9 + 5 * Math.Sin((x - 70) * Math.PI * 2 / 270);
+            var bulb = bulbs[bulbIndex % bulbs.Length];
+            context.DrawLine(new Pen(gold, 1), new Point(x, y), new Point(x, y + 9));
+            context.DrawEllipse(Brush(Color.Parse("#FFF3D2"), 42), null, new Point(x, y + 13), 9, 9);
+            context.DrawEllipse(bulb, null, new Point(x, y + 13), 4.2, 5.2);
         }
 
         // Decorations sit at panel edges, leaving text, buttons and server rows clear.
@@ -53,6 +52,12 @@ public sealed class NewYearDecor : Control
         Snowflake(context, new Point(w - 28, h * .68), 5, pink);
         Snowflake(context, new Point(w * .43, h - 17), 5, ice);
         Snowflake(context, new Point(w * .73, h - 21), 4, gold);
+        for (var i = 0; i < 12; i++)
+        {
+            var x = i % 2 == 0 ? 75 + (i % 3) * 9 : w - 18 - (i % 3) * 8;
+            var y = 80 + i * (h - 150) / 12;
+            Snowflake(context, new Point(x, y), 2.8 + i % 3, i % 3 == 0 ? ice : violet);
+        }
 
         context.DrawEllipse(gold, null, new Point(34, h - 31), 3, 3);
         context.DrawEllipse(pink, null, new Point(49, h - 47), 2, 2);

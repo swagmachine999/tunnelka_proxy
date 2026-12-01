@@ -45,7 +45,7 @@ public static class L
         ["Статистика"] = "Statistics",
         ["Настройки"] = "Settings",
         ["Передавать HWID"] = "Send HWID",
-        ["Для провайдеров с ограничением числа устройств"] = "For providers that limit the number of devices",
+        ["Идентификатор устройства"] = "Device identifier",
         ["Идентификатор Tunnelka"] = "Tunnelka device ID",
         ["Нажми, чтобы скопировать HWID"] = "Click to copy HWID",
         ["HWID скопирован"] = "HWID copied",

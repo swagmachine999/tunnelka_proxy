@@ -212,7 +212,34 @@ internal sealed class HeroStage : Control
 
         DrawRipples(context, geometry);
         DrawPower(context, geometry);
+        DrawHolidayTree(context, geometry);
         KittenPainter.Draw(context, geometry.Kitten, _pose, _time, _accent, _accentStrong, _pink);
+        var greeting = new FormattedText("Merry Christmas!", CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, Face, 18 * geometry.Scale,
+            new SolidColorBrush(Color.Parse("#E8BD70")));
+        context.DrawText(greeting, new Point((width - greeting.Width) / 2,
+            geometry.Kitten.Y - 36 * geometry.Scale));
+    }
+
+    private static void DrawHolidayTree(DrawingContext context, HeroGeometry geometry)
+    {
+        var treeX = geometry.Kitten.Right - 8 * geometry.Scale;
+        var treeY = geometry.Kitten.Y + 24 * geometry.Scale;
+        using var transform = context.PushTransform(Matrix.CreateTranslation(treeX, treeY));
+        var pine = new SolidColorBrush(Color.Parse("#5BAF87"));
+        var deepPine = new SolidColorBrush(Color.Parse("#378B72"));
+        var gold = new SolidColorBrush(Color.Parse("#F4C971"));
+        context.DrawRectangle(new SolidColorBrush(Color.Parse("#9A6B61")), null,
+            new Rect(30, 75, 9, 20));
+        context.DrawGeometry(deepPine, null, Geometry.Parse("M34,8 L10,58 L58,58 Z"));
+        context.DrawGeometry(pine, null, Geometry.Parse("M34,29 L2,83 L66,83 Z"));
+        context.DrawGeometry(gold, null, Geometry.Parse("M34,0 L37,7 L44,8 L39,13 L40,20 L34,16 L28,20 L29,13 L24,8 L31,7 Z"));
+        var pink = new SolidColorBrush(Color.Parse("#F0A0C2"));
+        var ice = new SolidColorBrush(Color.Parse("#9BD6EA"));
+        context.DrawEllipse(pink, null, new Point(24, 47), 3.5, 3.5);
+        context.DrawEllipse(gold, null, new Point(42, 59), 3.5, 3.5);
+        context.DrawEllipse(ice, null, new Point(18, 74), 3.5, 3.5);
+        context.DrawEllipse(pink, null, new Point(52, 74), 3.5, 3.5);
     }
 
     private void DrawRipples(DrawingContext context, HeroGeometry geometry)
