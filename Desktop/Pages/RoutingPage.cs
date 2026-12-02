@@ -54,12 +54,14 @@ public sealed class RoutingPage : UserControl
     {
         base.OnAttachedToVisualTree(e);
         _session.ModeChanged += UpdateTunNote;
+        _session.ServersChanged += Refresh;
         UpdateTunNote();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _session.ModeChanged -= UpdateTunNote;
+        _session.ServersChanged -= Refresh;
         base.OnDetachedFromVisualTree(e);
     }
 

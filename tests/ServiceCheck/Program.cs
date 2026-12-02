@@ -436,6 +436,30 @@ var fcFailRunner = new FakeRunner();
 var fcFailTun = new TunSupervisor(fcFailRunner, new FakeOwner(), fcLog.Add, () => throw new InvalidOperationException("denied"));
 fcFailTun.Start(new TunParameters(10808, "vpn.example.com", null, new RoutingSettings(), "user12345", "password1234567890abcdef"), 7);
 Check(fcFailRunner.Started, "failure to close other cores does not block TUN");
+
+var savedRouting = new Tunnelka.Storage.AppData();
+savedRouting.Routing.ListMode = RoutingMode.DirectForListed;
+savedRouting.Routing.Rules.Add(new RoutingRule { Value = "process:discord.exe", ServerLink = splitLink });
+savedRouting.Routing.Rules.Add(new RoutingRule { Value = "domain:avito.ru", Action = RoutingRule.Proxy });
+savedRouting.Routing.Rules.Add(new RoutingRule { Value = "process:game.exe", Action = RoutingRule.Direct });
+var reloadedRouting = System.Text.Json.JsonSerializer.Deserialize<Tunnelka.Storage.AppData>(
+    System.Text.Json.JsonSerializer.Serialize(savedRouting))!;
+Tunnelka.Storage.AppStorage.MigrateRouting(reloadedRouting);
+Check(reloadedRouting.Routing.ListMode == RoutingMode.DirectForListed
+    && reloadedRouting.Routing.Rules.Count == 3
+    && reloadedRouting.Routing.Rules[0].ServerLink == splitLink
+    && reloadedRouting.Routing.Rules[1].Action == RoutingRule.Proxy
+    && reloadedRouting.Routing.Rules[2].Action == RoutingRule.Direct,
+    "current routing and split locations survive reload");
+var legacyRouting = new Tunnelka.Storage.AppData();
+legacyRouting.Routing.LegacyEnabled = true;
+legacyRouting.Routing.Rules.Add(new RoutingRule { Value = "process:game.exe", Action = RoutingRule.Direct });
+Tunnelka.Storage.AppStorage.MigrateRouting(legacyRouting);
+Check(legacyRouting.Routing.ListMode == RoutingMode.DirectForListed
+    && legacyRouting.Routing.Rules.Count == 1
+    && legacyRouting.Routing.Rules[0].Action == null
+    && legacyRouting.Routing.LegacyEnabled == null,
+    "legacy routing still migrates");
 Check(new Tunnelka.Storage.AppData().SendHwid
     && !System.Text.Json.JsonSerializer.Deserialize<Tunnelka.Storage.AppData>("{\"SendHwid\":false}")!.SendHwid,
     "HWID sharing defaults on and can be disabled in saved settings");
