@@ -134,6 +134,9 @@ public sealed class ConnectionService : IDisposable
         _splitPorts.Clear();
         XrayRunner.KillOrphans(XrayRunner.XrayPath);
         XrayRunner.KillOrphans(XrayRunner.SingBoxPath);
+        if (tun)
+            CloseForeignCores();
+
         LocalAccess.Renew(tun);
         XrayConfigBuilder.ChoosePorts();
         if (tun)
@@ -158,6 +161,16 @@ public sealed class ConnectionService : IDisposable
         _activeServer = server;
         _activeRouting = routing;
         return ConnectResult.Ok;
+    }
+
+    private void CloseForeignCores()
+    {
+        var stopped = ForeignCores.Stop();
+        if (stopped.Count == 0)
+            return;
+
+        _log.Write(L.F("Закрыты ядра другого VPN: {0}", string.Join(", ", stopped)));
+        Thread.Sleep(1000);
     }
 
     public async Task<ConnectResult> RecoverAsync(ProxyServer server, RoutingSettings routing, string? probeUrl = null)

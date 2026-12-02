@@ -264,6 +264,7 @@ public static class L
         ["нет связи с сервером подписки"] = "cannot reach the subscription server",
         ["сервер подписки не ответил вовремя"] = "the subscription server timed out",
         ["сервер подписки ответил ошибкой {0}"] = "the subscription server returned error {0}",
+        ["Закрыты ядра другого VPN: {0}"] = "Closed cores of another VPN: {0}",
         ["Починить"] = "Repair",
         ["Сервер сменён без перезапуска TUN"] = "Server changed without restarting TUN",
         ["Xray остановлен извне, перезапускаю"] = "Xray was stopped from outside, restarting it",
