@@ -10,8 +10,8 @@ namespace Tunnelka.Services;
 
 public static class RealPinger
 {
-    private const int Parallel = 4;
-    private const int TimeoutMs = 10000;
+    private const int Parallel = 5;
+    private const int TimeoutMs = 4000;
 
     public static async Task<Dictionary<ProxyServer, PingResult>> PingAsync(IReadOnlyList<ProxyServer> servers, IReadOnlyList<string> urls,
         Action<ProxyServer, PingResult>? progress = null)
@@ -29,8 +29,8 @@ public static class RealPinger
         Dictionary<ProxyServer, PingResult> results, Func<ProxyServer, Task<PingResult>> retry,
         Action<ProxyServer, PingResult>? progress = null)
     {
-        var failed = servers.Where(server => results[server].DelayMs < 0
-            && results[server].Failure != PingFailure.MissingCore).ToList();
+        var failed = servers.Where(server => results[server].Failure is PingFailure.Configuration
+            or PingFailure.RelayStart or PingFailure.CoreStart or PingFailure.Unexpected).ToList();
         using var gate = new SemaphoreSlim(Parallel);
         await Task.WhenAll(failed.Select(async server =>
         {
@@ -216,7 +216,7 @@ public static class RealPinger
         using var budget = new CancellationTokenSource(timeoutMs);
         using var completed = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
         var failures = new List<(string Host, PingResult Result)>();
-        var pending = urls.Select(async url => (Host: new Uri(url).Host,
+        var pending = urls.Select(async url => (Url: url, Host: new Uri(url).Host,
             Result: await MeasureTarget(client, url, completed.Token))).ToList();
 
         while (pending.Count > 0)
@@ -228,9 +228,13 @@ public static class RealPinger
             {
                 completed.Cancel();
                 await Task.WhenAll(pending);
-                return outcome.Result;
+                using var second = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+                second.CancelAfter(TimeSpan.FromSeconds(2));
+                var repeat = await MeasureTarget(client, outcome.Url, second.Token);
+                return repeat.DelayMs >= 0 && repeat.DelayMs < outcome.Result.DelayMs
+                    ? repeat : outcome.Result;
             }
-            failures.Add(outcome);
+            failures.Add((outcome.Host, outcome.Result));
         }
 
         if (failures.Count == 0)

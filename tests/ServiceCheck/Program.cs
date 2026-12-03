@@ -438,7 +438,7 @@ using (var backupProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress
     var replies = Task.Run(async () =>
     {
         var connections = new List<Task>();
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
             var connection = await backupProxy.AcceptTcpClientAsync();
             connections.Add(Task.Run(async () =>
@@ -467,10 +467,11 @@ using (var slowProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.L
 {
     slowProxy.Start();
     var port = ((System.Net.IPEndPoint)slowProxy.LocalEndpoint).Port;
+    var slowRequests = 0;
     var replies = Task.Run(async () =>
     {
         var connections = new List<Task>();
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
             var connection = await slowProxy.AcceptTcpClientAsync();
             connections.Add(Task.Run(async () =>
@@ -481,7 +482,7 @@ using (var slowProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.L
                     var buffer = new byte[1024];
                     var length = await stream.ReadAsync(buffer);
                     var request = System.Text.Encoding.ASCII.GetString(buffer, 0, length);
-                    if (request.Contains("slow.test"))
+                    if (request.Contains("slow.test") && Interlocked.Increment(ref slowRequests) == 1)
                         await Task.Delay(1300);
                     var status = request.Contains("slow.test") ? "204 No Content" : "503 Service Unavailable";
                     await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
@@ -491,15 +492,21 @@ using (var slowProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.L
         }
         await Task.WhenAll(connections);
     });
+    var timer = System.Diagnostics.Stopwatch.StartNew();
     var pingResult = await RealPinger.Measure(port,
         new[] { "http://slow.test/generate_204", "http://failed.test/generate_204" }, 2400);
     await replies.WaitAsync(TimeSpan.FromSeconds(3));
-    Check(pingResult.DelayMs >= 1250 && pingResult.Source == "slow.test",
-        "a working location keeps the full timeout when fallback targets run in parallel");
+    Check(timer.ElapsedMilliseconds >= 1250 && pingResult.DelayMs >= 0
+        && pingResult.DelayMs < 1200 && pingResult.Source == "slow.test",
+        "a slow working location keeps the full timeout and reports a warm repeat request");
 }
 var retryServers = Enumerable.Range(0, 6).Select(i => new ProxyServer { Name = $"retry-{i}" }).ToArray();
 var retryResults = retryServers.ToDictionary(server => server,
-    server => server == retryServers[0] ? PingResult.Success(42) : PingResult.Failed(PingFailure.Timeout));
+    server => server == retryServers[0] ? PingResult.Success(42)
+        : server == retryServers[1] ? PingResult.Failed(PingFailure.Configuration)
+        : server == retryServers[2] ? PingResult.Failed(PingFailure.CoreStart)
+        : server == retryServers[3] ? PingResult.Failed(PingFailure.Unexpected)
+        : PingResult.Failed(PingFailure.Timeout));
 var retryCalls = new System.Collections.Concurrent.ConcurrentBag<ProxyServer>();
 var activeRetries = 0;
 var peakRetries = 0;
@@ -512,9 +519,11 @@ await RealPinger.RetryFailed(retryServers, retryResults, async server =>
     Interlocked.Decrement(ref activeRetries);
     return PingResult.Success(50);
 });
-Check(retryCalls.Count == 5 && !retryCalls.Contains(retryServers[0])
-    && retryResults.Values.All(result => result.DelayMs >= 0) && peakRetries <= 4,
-    "failed locations retry individually with bounded concurrency");
+Check(retryCalls.Count == 3 && !retryCalls.Contains(retryServers[0])
+    && !retryCalls.Contains(retryServers[4]) && !retryCalls.Contains(retryServers[5])
+    && retryResults[retryServers[1]].DelayMs >= 0 && retryResults[retryServers[2]].DelayMs >= 0
+    && retryResults[retryServers[3]].DelayMs >= 0 && peakRetries <= 5,
+    "startup failures retry individually while network timeouts do not extend the scan");
 var pingOrderSettings = new Settings(appLog);
 pingOrderSettings.Data.Profiles.Clear();
 pingOrderSettings.Data.Servers.Clear();
