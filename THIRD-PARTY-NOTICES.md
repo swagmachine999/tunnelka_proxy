@@ -7,15 +7,33 @@ Tunnelka ships with the following third-party components. Each keeps its own lic
 - Version: 26.11.9
 - License: Mozilla Public License 2.0 (`core/LICENSE-xray.txt`)
 - Source code: https://github.com/XTLS/Xray-core/tree/v26.11.9
-- Files: `core/tunnelka-proxy.exe` (unmodified Xray-core executable, renamed), `core/geoip.dat`, `core/geosite.dat`
+- Files: `core/tunnelka-proxy.exe` (unmodified Xray-core executable, renamed)
+
+## Xray-rules-dat
+
+- License: GPL-3.0 for the project (`Licenses/GPL-3.0.txt`); GeoSite also carries MIT and inherited MIT notices (`Licenses/LICENSE-Geosite-MIT.txt`, `Licenses/LICENSE-Geosite-Inherited.txt`)
+- Source code and data sources: https://github.com/XTLS/Xray-rules-dat
+- Files: `core/geoip.dat`, `core/geosite.dat` from the Xray-core release archive
 
 ## sing-box
 
-- Version: 1.14.4
-- License: GNU General Public License v3.0 or later (`core/LICENSE-sing-box.txt`)
-- Source code: https://github.com/SagerNet/sing-box/tree/v1.14.4
-- Files: `core/tunnelka-tun.exe` (unmodified sing-box executable, renamed), `core/libcronet.dll`
+- Version: 1.14.7
+- License: GNU General Public License v3.0 or later (`core/LICENSE-sing-box.txt`); the full GPL-3.0 text is in `Licenses/GPL-3.0.txt`
+- Source code: https://github.com/SagerNet/sing-box/tree/v1.14.7
+- Files: `core/tunnelka-tun.exe` (unmodified sing-box executable, renamed)
 - sing-box runs as a separate program. Its unmodified source code for this exact version is available at the link above.
+
+## cronet-go
+
+- License: GNU General Public License v3.0 or later (`Licenses/LICENSE-Cronet.txt`); the full GPL-3.0 text is in `Licenses/GPL-3.0.txt`
+- Source code: https://github.com/SagerNet/cronet-go
+- File: `core/libcronet.dll`, supplied in the official sing-box Windows release archive
+
+## .NET Runtime
+
+- License and third-party notices: `Licenses/LICENSE-DotNet.txt`, `Licenses/ThirdPartyNotices-DotNet.txt`
+- Source code: https://github.com/dotnet/runtime
+- The self-contained application includes the .NET Runtime. Its license and notices are copied from the .NET installation used for the release build.
 
 ## ZXing.Net
 

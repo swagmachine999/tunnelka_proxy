@@ -28,6 +28,10 @@
     <None Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <None Update="core\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Licenses\LICENSE-Cronet.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Licenses\GPL-3.0.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Licenses\LICENSE-Geosite-MIT.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Licenses\LICENSE-Geosite-Inherited.txt" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\tunnelka.ico" />
     <AvaloniaResource Include="Assets\Flags\*.png" />
     <AvaloniaResource Include="Assets\emoji.zip" />
