@@ -87,6 +87,32 @@ Check(SubscriptionUrl.JsonVariant("https://example.com/sub/key?device=1") == "ht
 Check(SubscriptionUrl.JsonVariant("https://example.com/sub/key/json?device=1") == "https://example.com/sub/key/json?device=1", "json subscription variant is not appended twice");
 DescriptionFeed.Apply(feedServers, "vless://not-json");
 Check(DescriptionFeed.Read("[broken").Count == 0, "broken description feed is ignored");
+var chainServer = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111" + "@vpn.example.com:443?type=grpc&security=tls&serviceName=tunnel#Germany");
+var otherChainServer = LinkParser.Parse("vless://22222222-2222-2222-2222-222222222222" + "@vpn.example.com:443?type=grpc&security=tls&serviceName=tunnel#Germany");
+var chainFeed = """
+    [{"remarks":"Germany","outbounds":[{"tag":"primary","protocol":"vless","settings":{"vnext":[{"address":"vpn.example.com","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"grpc","security":"tls","sockopt":{"dialerProxy":"noise"}}},{"tag":"noise","protocol":"freedom","settings":{"noises":[{"type":"rand","delay":"1-2","packet":"1-2"}]}}]}]
+    """;
+ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, chainFeed);
+Check(chainServer.ProviderOutboundsJson.Length > 0 && otherChainServer.ProviderOutboundsJson.Length == 0, "provider chain is matched by credentials, not just its name");
+var chainOutbounds = ProviderOutbounds.Build(chainServer, "out-3", 10810, "Ethernet");
+Check(chainOutbounds.Count == 2 && chainOutbounds[0]["streamSettings"]!["sockopt"]!["dialerProxy"]!.ToString() == "out-3-provider-1"
+    && chainOutbounds[1]["tag"]!.ToString() == "out-3-provider-1"
+    && chainOutbounds[1]["settings"]!["noises"]![0]!["type"]!.ToString() == "rand"
+    && chainOutbounds[1]["streamSettings"]!["sockopt"]!["interface"]!.ToString() == "Ethernet", "provider dialer chain is preserved and bound to the physical adapter");
+var balancedFeed = """
+    [{"remarks":"Germany","outbounds":[{"tag":"primary","protocol":"vless","settings":{"vnext":[{"address":"vpn.example.com","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"grpc","security":"tls","sockopt":{"dialerProxy":"noise"}}},{"tag":"backup","protocol":"vless","settings":{"vnext":[{"address":"backup.example.com","port":443,"users":[{"id":"33333333-3333-3333-3333-333333333333"}]}]},"streamSettings":{"network":"grpc","security":"tls"}},{"tag":"noise","protocol":"freedom","settings":{"noises":[{"type":"rand","delay":"1-2","packet":"1-2"}]}}],"routing":{"balancers":[{"tag":"provider-balance","selector":["primary","backup"],"fallbackTag":"primary","strategy":{"type":"leastPing"}}]},"burstObservatory":{"pingConfig":{"sampling":2,"destination":"https://www.gstatic.com/generate_204","interval":"15s","timeout":"4s"}}}]
+    """;
+ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, balancedFeed);
+Check(chainServer.ProviderBalancedJson.Length > 0 && otherChainServer.ProviderBalancedJson.Length == 0, "provider balancer is matched to the correct server");
+var balancedPath = ProviderOutbounds.BuildPath(chainServer, "out-3", 10810, "Ethernet");
+Check(balancedPath.Balanced && balancedPath.Outbounds.Count == 3 && balancedPath.Balancer!["selector"]!.AsArray().Count == 2
+    && balancedPath.Balancer["fallbackTag"]!.ToString() == "out-3-provider-0", "provider backup candidates and fallback are preserved");
+var chainedConfig = JsonNode.Parse(XrayConfigBuilder.Build(chainServer, new RoutingSettings(), splitServers: new[] { (chainServer, 10900, 10901) }))!;
+var chainedTags = chainedConfig["outbounds"]!.AsArray().Select(outbound => outbound!["tag"]!.ToString()).ToArray();
+Check(chainedTags.Distinct().Count() == chainedTags.Length && chainedTags.Contains("proxy-provider-1") && chainedTags.Contains("split-0-provider-1")
+    && chainedConfig["routing"]!["balancers"]!.AsArray().Count == 2
+    && chainedConfig["burstObservatory"]!["subjectSelector"]!.AsArray().Count == 4,
+    "provider balancers and probes have distinct tags for primary and split routing");
 var noText = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=tcp#Name?serverDescription=%D0%9F%D1%80%D0%BE%D1%81%D1%82%D0%BE%20%D1%82%D0%B5%D0%BA%D1%81%D1%82");
 Check(noText.Description == "Просто текст", "plain text description is kept as is");
 var lostSignal = new TaskCompletionSource<ProxyServer>();

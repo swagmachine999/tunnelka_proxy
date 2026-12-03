@@ -35,6 +35,8 @@ public class ProxyServer
     public string FinalMask { get; set; } = "";
     public string Link { get; set; } = "";
     public string Description { get; set; } = "";
+    public string ProviderOutboundsJson { get; set; } = "";
+    public string ProviderBalancedJson { get; set; } = "";
     public string? SubscriptionUrl { get; set; }
 
     [JsonIgnore]

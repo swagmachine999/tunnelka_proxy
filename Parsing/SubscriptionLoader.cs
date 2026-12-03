@@ -60,13 +60,15 @@ public static class SubscriptionLoader
             server.SubscriptionUrl = url;
 
         DescriptionFeed.Apply(servers, text);
-        if (servers.Any(s => s.Description.Length == 0))
-            DescriptionFeed.Apply(servers, await LoadDescriptions(url, proxyPort, sendHwid));
+        ProviderOutboundFeed.Apply(servers, text);
+        var providerJson = await LoadProviderJson(url, proxyPort, sendHwid);
+        DescriptionFeed.Apply(servers, providerJson);
+        var providerFeedAvailable = ProviderOutboundFeed.Apply(servers, providerJson);
 
-        return new SubscriptionResult(servers, info);
+        return new SubscriptionResult(servers, info, providerFeedAvailable);
     }
 
-    private static async Task<string> LoadDescriptions(string url, int? proxyPort, bool sendHwid)
+    private static async Task<string> LoadProviderJson(string url, int? proxyPort, bool sendHwid)
     {
         try
         {

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Tunnelka.Models;
 
 namespace Tunnelka.Services;
@@ -122,15 +123,19 @@ public static class RealPinger
             }
 
             using var gate = new SemaphoreSlim(Parallel);
+            var balancedReady = servers.Any(server => server.ProviderBalancedJson.Length > 0)
+                ? Task.Delay(TimeSpan.FromSeconds(5)) : Task.CompletedTask;
             var tasks = servers.Select(async (server, i) =>
             {
                 await Task.Delay(PingOrder.Delay(i));
+                if (server.ProviderBalancedJson.Length > 0)
+                    await balancedReady;
                 await gate.WaitAsync();
                 try
                 {
                     if (results[server].Failure is PingFailure.MissingCore or PingFailure.RelayStart)
                         return;
-                    results[server] = await Measure(ports[i], urls);
+                    results[server] = await Measure(ports[i], urls, server.ProviderBalancedJson.Length > 0 ? 8000 : TimeoutMs);
                     if (results[server].DelayMs >= 0)
                         progress?.Invoke(server, results[server]);
                 }
@@ -282,13 +287,12 @@ public static class RealPinger
         var inbounds = new JsonArray();
         var outbounds = new JsonArray();
         var rules = new JsonArray();
+        var paths = new List<ProviderOutbounds.Path>();
 
         for (var i = 0; i < servers.Count; i++)
         {
-            var outbound = XrayConfigBuilder.Outbound(servers[i], $"out-{i}", relayPorts[i]);
-            XrayConfigBuilder.BindOutbound(outbound, physicalInterface);
-
-            outbounds.Add(outbound);
+            var path = ProviderOutbounds.BuildPath(servers[i], $"out-{i}", relayPorts[i], physicalInterface);
+            paths.Add(path);
             inbounds.Add(new JsonObject
             {
                 ["tag"] = $"in-{i}",
@@ -301,7 +305,7 @@ public static class RealPinger
             {
                 ["type"] = "field",
                 ["inboundTag"] = new JsonArray(JsonValue.Create($"in-{i}")),
-                ["outboundTag"] = $"out-{i}"
+                [path.Balanced ? "balancerTag" : "outboundTag"] = path.RouteTag
             });
         }
 
@@ -313,7 +317,10 @@ public static class RealPinger
             ["routing"] = new JsonObject { ["rules"] = rules }
         };
 
-        return config.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+        foreach (var path in paths)
+            ProviderOutbounds.Attach(config, path);
+
+        return config.ToJsonString(new JsonSerializerOptions { WriteIndented = false, TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
     }
 
     private static List<int> FreePorts(int count)

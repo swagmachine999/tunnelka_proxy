@@ -1,0 +1,170 @@
+using System.Text.Json;
+using Tunnelka.Models;
+
+namespace Tunnelka.Parsing;
+
+public static class ProviderOutboundFeed
+{
+    public static bool Apply(IEnumerable<ProxyServer> servers, string json)
+    {
+        if (!json.TrimStart().StartsWith('['))
+            return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                return false;
+
+            var byName = servers.GroupBy(server => server.Name.Trim()).ToDictionary(group => group.Key, group => group.ToList());
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (!TryString(item, "remarks", out var name) || !byName.TryGetValue(name.Trim(), out var candidates)
+                    || !TryArray(item, "outbounds", out var outbounds))
+                    continue;
+
+                foreach (var server in candidates)
+                {
+                    var primary = outbounds.EnumerateArray().FirstOrDefault(outbound => Matches(server, outbound));
+                    if (primary.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    if (DialerProxy(primary, out _))
+                    {
+                        var chain = new List<JsonElement> { primary };
+                        var seen = new HashSet<string>(StringComparer.Ordinal);
+                        var current = primary;
+                        while (DialerProxy(current, out var reference) && chain.Count < 16 && seen.Add(reference))
+                        {
+                            var next = outbounds.EnumerateArray().FirstOrDefault(outbound => TryString(outbound, "tag", out var tag) && tag == reference);
+                            if (next.ValueKind != JsonValueKind.Object)
+                                break;
+                            chain.Add(next);
+                            current = next;
+                        }
+
+                        if (!DialerProxy(current, out _))
+                            server.ProviderOutboundsJson = JsonSerializer.Serialize(chain);
+                    }
+
+                    server.ProviderBalancedJson = BalancedConfig(item, outbounds, primary);
+                }
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static string BalancedConfig(JsonElement item, JsonElement outbounds, JsonElement primary)
+    {
+        if (!TryObject(item, "routing", out var routing)
+            || !TryArray(routing, "balancers", out var balancers) || balancers.GetArrayLength() == 0
+            || !TryObject(item, "burstObservatory", out var observatory)
+            || !TryObject(observatory, "pingConfig", out var pingConfig))
+            return "";
+
+        foreach (var balancer in balancers.EnumerateArray())
+        {
+            if (!TryArray(balancer, "selector", out var selectors)
+                || !TryString(primary, "tag", out var primaryTag)
+                || !selectors.EnumerateArray().Any(selector => selector.ValueKind == JsonValueKind.String && selector.GetString() == primaryTag))
+                continue;
+
+            var selected = new List<JsonElement>();
+            var added = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var selector in selectors.EnumerateArray())
+            {
+                if (selector.ValueKind != JsonValueKind.String)
+                    return "";
+                var tag = selector.GetString() ?? "";
+                var outbound = outbounds.EnumerateArray().FirstOrDefault(candidate => TryString(candidate, "tag", out var value) && value == tag);
+                if (outbound.ValueKind != JsonValueKind.Object)
+                    return "";
+
+                var current = outbound;
+                while (TryString(current, "tag", out var currentTag) && added.Add(currentTag))
+                {
+                    selected.Add(current);
+                    if (!DialerProxy(current, out var reference))
+                        break;
+                    current = outbounds.EnumerateArray().FirstOrDefault(candidate => TryString(candidate, "tag", out var value) && value == reference);
+                    if (current.ValueKind != JsonValueKind.Object || selected.Count > 64)
+                        return "";
+                }
+            }
+
+            if (selectors.GetArrayLength() > 1)
+                return JsonSerializer.Serialize(new { outbounds = selected, balancer, pingConfig });
+        }
+
+        return "";
+    }
+
+    private static bool Matches(ProxyServer server, JsonElement outbound)
+    {
+        var protocol = server.Protocol == "ss" ? "shadowsocks" : server.Protocol;
+        if (!TryString(outbound, "protocol", out var actual) || actual != protocol
+            || !TryObject(outbound, "settings", out var settings))
+            return false;
+
+        var target = protocol is "vless" or "vmess" ? "vnext" : "servers";
+        if (!TryArray(settings, target, out var entries) || entries.GetArrayLength() == 0)
+            return false;
+
+        var endpoint = entries[0];
+        if (!TryString(endpoint, "address", out var address) || !address.Equals(server.Address, StringComparison.OrdinalIgnoreCase)
+            || !TryInt(endpoint, "port", out var port) || port != server.Port)
+            return false;
+
+        if (protocol is "vless" or "vmess")
+        {
+            if (!TryArray(endpoint, "users", out var users) || users.GetArrayLength() == 0
+                || !TryString(users[0], "id", out var id))
+                return false;
+            return id.Equals(server.Secret, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return TryString(endpoint, "password", out var password) && password == server.Secret;
+    }
+
+    private static bool DialerProxy(JsonElement outbound, out string reference)
+    {
+        reference = "";
+        return TryObject(outbound, "streamSettings", out var stream)
+            && TryObject(stream, "sockopt", out var sockopt)
+            && TryString(sockopt, "dialerProxy", out reference)
+            && reference.Length > 0;
+    }
+
+    private static bool TryObject(JsonElement parent, string name, out JsonElement value)
+    {
+        value = default;
+        return parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.Object;
+    }
+
+    private static bool TryArray(JsonElement parent, string name, out JsonElement value)
+    {
+        value = default;
+        return parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.Array;
+    }
+
+    private static bool TryString(JsonElement parent, string name, out string value)
+    {
+        value = "";
+        if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(name, out var element)
+            || element.ValueKind != JsonValueKind.String)
+            return false;
+        value = element.GetString() ?? "";
+        return true;
+    }
+
+    private static bool TryInt(JsonElement parent, string name, out int value)
+    {
+        value = 0;
+        return parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var element)
+            && element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out value);
+    }
+}

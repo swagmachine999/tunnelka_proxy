@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Tunnelka.Models;
 
 namespace Tunnelka.Services;
@@ -50,8 +51,7 @@ public static class XrayConfigBuilder
         IReadOnlyList<(ProxyServer Server, int SocksPort, int RelayPort)>? splitServers = null,
         int? primarySocksPort = null, int? httpPort = null, int? metricsPort = null, int? primaryRelayPort = null)
     {
-        var proxyOutbound = Outbound(server, "proxy", primaryRelayPort ?? RelayPort, true);
-        BindOutbound(proxyOutbound, physicalInterface);
+        var proxyPath = ProviderOutbounds.BuildPath(server, "proxy", primaryRelayPort ?? RelayPort, physicalInterface, true);
         var routingRules = new JsonArray
         {
             new JsonObject
@@ -63,10 +63,12 @@ public static class XrayConfigBuilder
         };
 
         foreach (var rule in routing.ActiveRules)
-            routingRules.Add(RuleNode(rule, routing));
+            routingRules.Add(RuleNode(rule, routing, proxyPath));
 
         if (routing.Final == RoutingRule.Direct)
             routingRules.Add(new JsonObject { ["type"] = "field", ["network"] = "tcp,udp", ["outboundTag"] = "direct" });
+        else if (proxyPath.Balanced)
+            routingRules.Add(new JsonObject { ["type"] = "field", ["network"] = "tcp,udp", ["balancerTag"] = proxyPath.RouteTag });
 
         var config = new JsonObject
         {
@@ -86,12 +88,7 @@ public static class XrayConfigBuilder
                 Inbound("socks-in", "socks", primarySocksPort ?? SocksPort, SocksSettings()),
                 Inbound("http-in", "http", httpPort ?? HttpPort, protectHttp ? HttpSettings() : new JsonObject())
             },
-            ["outbounds"] = new JsonArray
-            {
-                proxyOutbound,
-                new JsonObject { ["tag"] = "direct", ["protocol"] = "freedom" },
-                new JsonObject { ["tag"] = "block", ["protocol"] = "blackhole" }
-            },
+            ["outbounds"] = new JsonArray(),
             ["routing"] = new JsonObject
             {
                 ["domainStrategy"] = "AsIs",
@@ -99,24 +96,28 @@ public static class XrayConfigBuilder
             }
         };
 
+        ProviderOutbounds.Attach(config, proxyPath);
+        config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "direct", ["protocol"] = "freedom" });
+        config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "block", ["protocol"] = "blackhole" });
+
         if (splitServers != null)
         {
             for (var i = 0; i < splitServers.Count; i++)
             {
                 var (splitServer, socksPort, relayPort) = splitServers[i];
                 var tag = "split-" + i;
-                var outbound = Outbound(splitServer, tag, relayPort, true);
-                BindOutbound(outbound, physicalInterface);
+                var splitPath = ProviderOutbounds.BuildPath(splitServer, tag, relayPort, physicalInterface, true);
                 config["inbounds"]!.AsArray().Add(Inbound(tag + "-in", "socks", socksPort, SocksSettings()));
-                config["outbounds"]!.AsArray().Add(outbound);
+                ProviderOutbounds.Attach(config, splitPath);
                 routingRules.Insert(i, new JsonObject
                 {
-                    ["type"] = "field", ["inboundTag"] = new JsonArray(tag + "-in"), ["outboundTag"] = tag
+                    ["type"] = "field", ["inboundTag"] = new JsonArray(tag + "-in"),
+                    [splitPath.Balanced ? "balancerTag" : "outboundTag"] = splitPath.RouteTag
                 });
             }
         }
 
-        return config.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        return config.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
     }
 
     public static void BindOutbound(JsonObject outbound, string? physicalInterface)
@@ -137,9 +138,11 @@ public static class XrayConfigBuilder
         sockopt["interface"] = physicalInterface;
     }
 
-    private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing)
+    private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing, ProviderOutbounds.Path proxyPath)
     {
-        var node = new JsonObject { ["type"] = "field", ["outboundTag"] = routing.ActionFor(rule) == RoutingRule.Proxy ? "proxy" : "direct" };
+        var node = new JsonObject { ["type"] = "field" };
+        node[routing.ActionFor(rule) == RoutingRule.Proxy && proxyPath.Balanced ? "balancerTag" : "outboundTag"] =
+            routing.ActionFor(rule) == RoutingRule.Proxy ? proxyPath.RouteTag : "direct";
         if (rule.IsProcess)
             node["process"] = new JsonArray(JsonValue.Create(rule.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? rule.Target[..^4] : rule.Target));
         else if (RoutingValues.IsIp(rule.Value))
