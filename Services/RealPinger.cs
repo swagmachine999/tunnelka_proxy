@@ -214,20 +214,23 @@ public static class RealPinger
         };
         using var client = new HttpClient(handler);
         using var budget = new CancellationTokenSource(timeoutMs);
-        var timer = Stopwatch.StartNew();
+        using var completed = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
         var failures = new List<(string Host, PingResult Result)>();
+        var pending = urls.Select(async url => (Host: new Uri(url).Host,
+            Result: await MeasureTarget(client, url, completed.Token))).ToList();
 
-        for (var i = 0; i < urls.Count; i++)
+        while (pending.Count > 0)
         {
-            var remaining = timeoutMs - (int)timer.ElapsedMilliseconds;
-            if (remaining <= 0)
-                break;
-
-            var host = new Uri(urls[i]).Host;
-            var result = await MeasureTarget(client, urls[i], Math.Max(1, remaining / (urls.Count - i)), budget.Token);
-            if (result.DelayMs >= 0)
-                return result;
-            failures.Add((host, result));
+            var finished = await Task.WhenAny(pending);
+            pending.Remove(finished);
+            var outcome = await finished;
+            if (outcome.Result.DelayMs >= 0)
+            {
+                completed.Cancel();
+                await Task.WhenAll(pending);
+                return outcome.Result;
+            }
+            failures.Add(outcome);
         }
 
         if (failures.Count == 0)
@@ -243,46 +246,31 @@ public static class RealPinger
         return PingResult.Failed(kind, detail);
     }
 
-    private static async Task<PingResult> MeasureTarget(HttpClient client, string url, int timeoutMs, CancellationToken token)
+    private static async Task<PingResult> MeasureTarget(HttpClient client, string url, CancellationToken token)
     {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(timeoutMs);
-        var best = -1;
-        var failure = PingResult.Failed(PingFailure.Request);
-        for (var attempt = 0; attempt < 2; attempt++)
+        try
         {
-            if (budget.IsCancellationRequested)
-                break;
-
-            try
-            {
-                var timer = Stopwatch.StartNew();
-                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
-                var ms = (int)timer.ElapsedMilliseconds;
-                if (response.StatusCode == HttpStatusCode.NoContent && (best < 0 || ms < best))
-                    best = ms;
-                else if (response.StatusCode != HttpStatusCode.NoContent)
-                    failure = PingResult.Failed(PingFailure.HttpStatus, ((int)response.StatusCode).ToString());
-            }
-            catch (OperationCanceledException) when (budget.IsCancellationRequested)
-            {
-                failure = PingResult.Failed(PingFailure.Timeout);
-                break;
-            }
-            catch (HttpRequestException ex)
-            {
-                var kind = ex.HttpRequestError == HttpRequestError.ProxyTunnelError
-                    ? PingFailure.ProxyTunnel : PingFailure.Request;
-                var socket = ex.InnerException is SocketException inner ? $", {inner.SocketErrorCode}" : "";
-                failure = PingResult.Failed(kind, ex.HttpRequestError + socket);
-            }
-            catch (Exception ex)
-            {
-                failure = PingResult.Failed(PingFailure.Request, ex.GetType().Name);
-            }
+            var timer = Stopwatch.StartNew();
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+            return response.StatusCode == HttpStatusCode.NoContent
+                ? PingResult.Success((int)timer.ElapsedMilliseconds, new Uri(url).Host)
+                : PingResult.Failed(PingFailure.HttpStatus, ((int)response.StatusCode).ToString());
         }
-
-        return best >= 0 ? PingResult.Success(best, new Uri(url).Host) : failure;
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return PingResult.Failed(PingFailure.Timeout);
+        }
+        catch (HttpRequestException ex)
+        {
+            var kind = ex.HttpRequestError == HttpRequestError.ProxyTunnelError
+                ? PingFailure.ProxyTunnel : PingFailure.Request;
+            var socket = ex.InnerException is SocketException inner ? $", {inner.SocketErrorCode}" : "";
+            return PingResult.Failed(kind, ex.HttpRequestError + socket);
+        }
+        catch (Exception ex)
+        {
+            return PingResult.Failed(PingFailure.Request, ex.GetType().Name);
+        }
     }
 
     private static string BuildConfig(IReadOnlyList<ProxyServer> servers, IReadOnlyList<int> ports, IReadOnlyList<int> relayPorts, string? physicalInterface)

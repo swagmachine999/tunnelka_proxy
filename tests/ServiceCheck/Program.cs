@@ -419,15 +419,12 @@ using (var failingProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddres
     var port = ((System.Net.IPEndPoint)failingProxy.LocalEndpoint).Port;
     var replies = Task.Run(async () =>
     {
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            using var connection = await failingProxy.AcceptTcpClientAsync();
-            var stream = connection.GetStream();
-            var buffer = new byte[1024];
-            await stream.ReadAsync(buffer);
-            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
-                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
-        }
+        using var connection = await failingProxy.AcceptTcpClientAsync();
+        var stream = connection.GetStream();
+        var buffer = new byte[1024];
+        await stream.ReadAsync(buffer);
+        await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
     });
     var pingResult = await RealPinger.Measure(port, "http://example.test/", 1500);
     await replies.WaitAsync(TimeSpan.FromSeconds(3));
@@ -440,22 +437,65 @@ using (var backupProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress
     var port = ((System.Net.IPEndPoint)backupProxy.LocalEndpoint).Port;
     var replies = Task.Run(async () =>
     {
-        for (var attempt = 0; attempt < 4; attempt++)
+        var connections = new List<Task>();
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            using var connection = await backupProxy.AcceptTcpClientAsync();
-            var stream = connection.GetStream();
-            var buffer = new byte[1024];
-            await stream.ReadAsync(buffer);
-            var status = attempt < 2 ? "503 Service Unavailable" : "204 No Content";
-            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
-                $"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            var connection = await backupProxy.AcceptTcpClientAsync();
+            connections.Add(Task.Run(async () =>
+            {
+                using (connection)
+                {
+                    var stream = connection.GetStream();
+                    var buffer = new byte[1024];
+                    var length = await stream.ReadAsync(buffer);
+                    var request = System.Text.Encoding.ASCII.GetString(buffer, 0, length);
+                    var status = request.Contains("backup.test") ? "204 No Content" : "503 Service Unavailable";
+                    await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                }
+            }));
         }
+        await Task.WhenAll(connections);
     });
     var pingResult = await RealPinger.Measure(port,
         new[] { "http://primary.test/generate_204", "http://backup.test/generate_204" }, 1500);
     await replies.WaitAsync(TimeSpan.FromSeconds(3));
     Check(pingResult.DelayMs >= 0 && pingResult.Source == "backup.test",
         "fallback URL returns a real proxy request time and its source");
+}
+using (var slowProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+{
+    slowProxy.Start();
+    var port = ((System.Net.IPEndPoint)slowProxy.LocalEndpoint).Port;
+    var replies = Task.Run(async () =>
+    {
+        var connections = new List<Task>();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var connection = await slowProxy.AcceptTcpClientAsync();
+            connections.Add(Task.Run(async () =>
+            {
+                using (connection)
+                {
+                    var stream = connection.GetStream();
+                    var buffer = new byte[1024];
+                    var length = await stream.ReadAsync(buffer);
+                    var request = System.Text.Encoding.ASCII.GetString(buffer, 0, length);
+                    if (request.Contains("slow.test"))
+                        await Task.Delay(1300);
+                    var status = request.Contains("slow.test") ? "204 No Content" : "503 Service Unavailable";
+                    await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                }
+            }));
+        }
+        await Task.WhenAll(connections);
+    });
+    var pingResult = await RealPinger.Measure(port,
+        new[] { "http://slow.test/generate_204", "http://failed.test/generate_204" }, 2400);
+    await replies.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(pingResult.DelayMs >= 1250 && pingResult.Source == "slow.test",
+        "a working location keeps the full timeout when fallback targets run in parallel");
 }
 var retryServers = Enumerable.Range(0, 6).Select(i => new ProxyServer { Name = $"retry-{i}" }).ToArray();
 var retryResults = retryServers.ToDictionary(server => server,
