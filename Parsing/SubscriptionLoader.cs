@@ -59,7 +59,8 @@ public static class SubscriptionLoader
         foreach (var server in servers)
             server.SubscriptionUrl = url;
 
-        if (servers.Count > 0 && servers.All(s => s.Description.Length == 0))
+        DescriptionFeed.Apply(servers, text);
+        if (servers.Any(s => s.Description.Length == 0))
             DescriptionFeed.Apply(servers, await LoadDescriptions(url, proxyPort, sendHwid));
 
         return new SubscriptionResult(servers, info);
@@ -69,10 +70,11 @@ public static class SubscriptionLoader
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            using var request = new HttpRequestMessage(HttpMethod.Get, SubscriptionUrl.JsonVariant(url));
             DeviceInfo.Apply(request.Headers, sendHwid);
-            using var response = await Client(proxyPort).SendAsync(request);
-            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : "";
+            using var response = await Client(proxyPort).SendAsync(request, budget.Token);
+            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(budget.Token) : "";
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {

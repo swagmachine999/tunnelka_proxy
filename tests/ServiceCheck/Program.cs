@@ -68,6 +68,11 @@ var feedJson = "[{\"remarks\":\"Германия\",\"meta\":{\"serverDescription
 var feedServers = new List<ProxyServer> { new() { Name = "Германия" }, new() { Name = "Без заметки" }, new() { Name = "Другая" } };
 DescriptionFeed.Apply(feedServers, feedJson);
 Check(feedServers[0].Description == "Быстрый сервер" && feedServers[1].Description == "" && feedServers[2].Description == "", "descriptions from the json feed are matched by name");
+feedServers[0].Description = "Описание из ссылки";
+DescriptionFeed.Apply(feedServers, feedJson);
+Check(feedServers[0].Description == "Описание из ссылки", "json feed does not replace a description from the link");
+Check(SubscriptionUrl.JsonVariant("https://example.com/sub/key?device=1") == "https://example.com/sub/key/json?device=1", "json subscription variant preserves the query");
+Check(SubscriptionUrl.JsonVariant("https://example.com/sub/key/json?device=1") == "https://example.com/sub/key/json?device=1", "json subscription variant is not appended twice");
 DescriptionFeed.Apply(feedServers, "vless://not-json");
 Check(DescriptionFeed.Read("[broken").Count == 0, "broken description feed is ignored");
 var noText = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=tcp#Name?serverDescription=%D0%9F%D1%80%D0%BE%D1%81%D1%82%D0%BE%20%D1%82%D0%B5%D0%BA%D1%81%D1%82");

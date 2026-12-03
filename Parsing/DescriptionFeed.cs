@@ -45,7 +45,7 @@ public static class DescriptionFeed
 
         foreach (var server in servers)
         {
-            if (notes.TryGetValue(server.Name.Trim(), out var note))
+            if (server.Description.Length == 0 && notes.TryGetValue(server.Name.Trim(), out var note))
                 server.Description = note;
         }
     }
