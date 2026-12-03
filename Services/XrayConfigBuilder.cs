@@ -344,6 +344,10 @@ public static class XrayConfigBuilder
                 tls["allowInsecure"] = true;
             if (s.Alpn.Length > 0 || s.Protocol == "hysteria2")
                 tls["alpn"] = new JsonArray(Or(s.Alpn, "h3").Split(',').Select(a => (JsonNode)a.Trim()).ToArray());
+            if (s.VerifyPeerCertByName.Length > 0)
+                tls["verifyPeerCertByName"] = s.VerifyPeerCertByName;
+            if (s.PinnedPeerCertSha256.Length > 0)
+                tls["pinnedPeerCertSha256"] = s.PinnedPeerCertSha256;
             stream["tlsSettings"] = tls;
         }
         else if (s.Security == "reality")

@@ -24,6 +24,8 @@ public class ProxyServer
     public string Mode { get; set; } = "";
     public string HeaderType { get; set; } = "";
     public string Alpn { get; set; } = "";
+    public string VerifyPeerCertByName { get; set; } = "";
+    public string PinnedPeerCertSha256 { get; set; } = "";
     public bool AllowInsecure { get; set; }
     public string Password { get; set; } = "";
     public string Obfs { get; set; } = "";
@@ -50,6 +52,8 @@ public class ProxyServer
         && SpiderX == other.SpiderX && Path == other.Path && Host == other.Host
         && ServiceName == other.ServiceName && Mode == other.Mode && HeaderType == other.HeaderType
         && Alpn == other.Alpn && AllowInsecure == other.AllowInsecure
+        && VerifyPeerCertByName == other.VerifyPeerCertByName
+        && PinnedPeerCertSha256 == other.PinnedPeerCertSha256
         && Obfs == other.Obfs && ObfsPassword == other.ObfsPassword
         && Congestion == other.Congestion && UdpRelayMode == other.UdpRelayMode
         && FinalMask == other.FinalMask;

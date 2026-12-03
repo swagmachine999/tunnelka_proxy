@@ -64,6 +64,18 @@ var notedQuery = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@
 Check(notedQuery.Name == "Name" && notedQuery.Description == "Быстрый сервер", "provider description is read from the query");
 var plain = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=tcp#Name");
 Check(plain.Name == "Name" && plain.Description == "", "no description when the provider sends none");
+var pinnedLink = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=ws&security=tls&sni=1.2.3.4&vcn=valid.example.com&pcs=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef#Pinned");
+var pinnedTls = XrayConfigBuilder.Outbound(pinnedLink, "proxy", 10810)["streamSettings"]!["tlsSettings"]!;
+Check(pinnedTls["verifyPeerCertByName"]!.ToString() == "valid.example.com" && pinnedTls["pinnedPeerCertSha256"]!.ToString().Length == 64,
+    "provider certificate name and pin reach Xray");
+var changedPin = LinkParser.Parse(pinnedLink.Link.Replace("pcs=0123456789abcdef", "pcs=f123456789abcdef"));
+Check(!pinnedLink.IsSameAs(changedPin), "certificate pin is part of server identity");
+var storedPin = LinkParser.Parse(pinnedLink.Link);
+storedPin.VerifyPeerCertByName = "";
+storedPin.PinnedPeerCertSha256 = "";
+Tunnelka.Storage.StoredServerMigration.Apply(new Tunnelka.Storage.AppData { Servers = { storedPin } });
+Check(storedPin.VerifyPeerCertByName == pinnedLink.VerifyPeerCertByName && storedPin.PinnedPeerCertSha256 == pinnedLink.PinnedPeerCertSha256,
+    "saved links recover certificate policy after an update");
 var feedJson = "[{\"remarks\":\"Германия\",\"meta\":{\"serverDescription\":\"Быстрый сервер\"},\"outbounds\":[]},{\"remarks\":\"Без заметки\",\"outbounds\":[]}]";
 var feedServers = new List<ProxyServer> { new() { Name = "Германия" }, new() { Name = "Без заметки" }, new() { Name = "Другая" } };
 DescriptionFeed.Apply(feedServers, feedJson);

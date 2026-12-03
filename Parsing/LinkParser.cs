@@ -148,6 +148,8 @@ public static class LinkParser
             Mode = Get("mode"),
             HeaderType = Get("headerType"),
             Alpn = Get("alpn"),
+            VerifyPeerCertByName = Get("vcn"),
+            PinnedPeerCertSha256 = Get("pcs"),
             FinalMask = Get("fm"),
             AllowInsecure = Get("allowInsecure") is "1" or "true"
         };
