@@ -112,7 +112,6 @@ public sealed class RuleCard : Border
     private static string? PingTip(ProxyServer server) => server.PingMs switch
     {
         < 0 when server.PingError.Length > 0 => L.T(server.PingError),
-        >= 0 when server.PingSource.Length > 0 => L.F("Проверено через {0}", server.PingSource),
         _ => null
     };
 

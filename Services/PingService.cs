@@ -24,7 +24,6 @@ public sealed class PingService
 
             server.PingMs = result.DelayMs;
             server.PingError = result.Message;
-            server.PingSource = result.Source;
             var name = server.Name.Replace('\r', ' ').Replace('\n', ' ');
             if (result.Failure != PingFailure.None)
             {

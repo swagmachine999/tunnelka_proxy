@@ -66,7 +66,6 @@ public static class L
         ["Не прошёл запрос через VPN"] = "Request through VPN failed",
         ["Ошибка проверки"] = "Test failed",
         ["Адреса проверки не ответили"] = "Test addresses did not respond",
-        ["Проверено через {0}"] = "Tested via {0}",
         ["Страница поддержки провайдера"] = "Provider support page",
         ["Проверить пинг серверов этого провайдера"] = "Check ping of this provider's servers",
         ["Ещё"] = "More",
