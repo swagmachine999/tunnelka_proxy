@@ -53,7 +53,7 @@ public sealed class Session : IDisposable
         Subscriptions = new SubscriptionService(_settings, Log, () => Connection.IsRunning ? XrayConfigBuilder.HttpPort : null);
         Autos = new AutoServers(_settings, Subscriptions);
         History = new TrafficHistory(_settings);
-        _pinger = new PingService();
+        _pinger = new PingService(Log);
         _tracker = new TrafficTracker(_settings);
         Selected = Autos.Restore(Data.LastServerLink)
             ?? Data.Servers.FirstOrDefault(s => s.Link == Data.LastServerLink)
@@ -778,7 +778,10 @@ public sealed class Session : IDisposable
             if (Dialogs == null || !await Dialogs.AskCoreDownload(missing))
             {
                 foreach (var server in servers)
+                {
                     server.PingMs = -1;
+                    server.PingError = "Не найдены файлы VPN";
+                }
                 CardsChanged?.Invoke();
                 Hint?.Invoke(L.T("Для проверки пинга нужны файлы VPN"), Tone.Mid);
                 return;
@@ -816,7 +819,7 @@ public sealed class Session : IDisposable
     public static string PingText(ProxyServer server) => server.PingMs switch
     {
         null => "",
-        < 0 => L.T("Сервер не ответил"),
+        < 0 => L.T(server.PingError.Length > 0 ? server.PingError : "Сервер не ответил"),
         var ms => L.F("Пинг {0} мс", ms)
     };
 

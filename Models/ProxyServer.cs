@@ -38,6 +38,9 @@ public class ProxyServer
     [JsonIgnore]
     public int? PingMs { get; set; }
 
+    [JsonIgnore]
+    public string PingError { get; set; } = "";
+
     public bool IsSameAs(ProxyServer other) =>
         Protocol == other.Protocol && Address == other.Address && Port == other.Port
         && Secret == other.Secret && Password == other.Password

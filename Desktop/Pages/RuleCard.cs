@@ -58,7 +58,7 @@ public sealed class RuleCard : Border
         button.Margin = new Thickness(8, 0);
 
         var menu = new ContextMenu();
-        var pingLabels = new List<(ProxyServer Server, TextBlock Label)>();
+        var pingLabels = new List<(ProxyServer Server, TextBlock Label, MenuItem Item)>();
         AddChoice(menu, L.T("Общее правило"), rule, null, null);
         AddChoice(menu, L.T("Текущая локация"), rule, RoutingRule.Proxy, null);
         AddChoice(menu, L.T("Напрямую"), rule, RoutingRule.Direct, null);
@@ -80,10 +80,11 @@ public sealed class RuleCard : Border
                 header.Children.Add(name);
                 header.Children.Add(ping);
                 var location = new MenuItem { Header = header };
+                ToolTip.SetTip(location, server.PingMs < 0 && server.PingError.Length > 0 ? L.T(server.PingError) : null);
                 var link = server.Link;
                 location.Click += (_, _) => SetRoute(rule, null, link);
                 provider.Items.Add(location);
-                pingLabels.Add((server, ping));
+                pingLabels.Add((server, ping, location));
             }
             menu.Items.Add(provider);
         }
@@ -91,8 +92,11 @@ public sealed class RuleCard : Border
         button.ContextMenu = menu;
         button.Click += (_, _) =>
         {
-            foreach (var (server, ping) in pingLabels)
+            foreach (var (server, ping, item) in pingLabels)
+            {
                 ping.Text = PingText(server.PingMs);
+                ToolTip.SetTip(item, server.PingMs < 0 && server.PingError.Length > 0 ? L.T(server.PingError) : null);
+            }
             menu.Open(button);
         };
         return button;

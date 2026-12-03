@@ -13,41 +13,49 @@ public static class RealPinger
     private const int Parallel = 4;
     private const int TimeoutMs = 8000;
 
-
-    public static async Task<Dictionary<ProxyServer, int>> PingAsync(IReadOnlyList<ProxyServer> servers, string url, Action<ProxyServer, int>? progress = null)
+    public static async Task<Dictionary<ProxyServer, PingResult>> PingAsync(IReadOnlyList<ProxyServer> servers, string url,
+        Action<ProxyServer, PingResult>? progress = null)
     {
         var results = await TryBatch(servers, url, progress);
-        if (results != null)
+        if (servers.Count == 1)
             return results;
 
-        var retryResults = new ConcurrentDictionary<ProxyServer, int>(servers.Select(s => new KeyValuePair<ProxyServer, int>(s, -1)));
-        if (servers.Count == 1)
-            return retryResults.ToDictionary(pair => pair.Key, pair => pair.Value);
+        await RetryFailed(servers, results, async server =>
+            (await TryBatch(new[] { server }, url))[server], progress);
+        return results;
+    }
 
-        using var gate = new SemaphoreSlim(4);
-        await Task.WhenAll(servers.Select(async server =>
+    internal static async Task RetryFailed(IReadOnlyList<ProxyServer> servers,
+        Dictionary<ProxyServer, PingResult> results, Func<ProxyServer, Task<PingResult>> retry,
+        Action<ProxyServer, PingResult>? progress = null)
+    {
+        var failed = servers.Where(server => results[server].DelayMs < 0
+            && results[server].Failure != PingFailure.MissingCore).ToList();
+        using var gate = new SemaphoreSlim(Parallel);
+        await Task.WhenAll(failed.Select(async server =>
         {
             await gate.WaitAsync();
             try
             {
-                var single = await TryBatch(new[] { server }, url, progress);
-                if (single != null)
-                    retryResults[server] = single[server];
+                var result = await retry(server);
+                lock (results)
+                    results[server] = result;
+                progress?.Invoke(server, result);
             }
             finally
             {
                 gate.Release();
             }
         }));
-
-        return retryResults.ToDictionary(pair => pair.Key, pair => pair.Value);
     }
 
-    private static async Task<Dictionary<ProxyServer, int>?> TryBatch(IReadOnlyList<ProxyServer> servers, string url, Action<ProxyServer, int>? progress = null)
+    private static async Task<Dictionary<ProxyServer, PingResult>> TryBatch(IReadOnlyList<ProxyServer> servers, string url,
+        Action<ProxyServer, PingResult>? progress = null)
     {
-        var results = new ConcurrentDictionary<ProxyServer, int>(servers.Select(s => new KeyValuePair<ProxyServer, int>(s, -1)));
+        var results = new ConcurrentDictionary<ProxyServer, PingResult>(servers.Select(s =>
+            new KeyValuePair<ProxyServer, PingResult>(s, PingResult.Failed(PingFailure.Unexpected))));
         if (servers.Count == 0 || !File.Exists(XrayRunner.XrayPath))
-            return results.ToDictionary(pair => pair.Key, pair => pair.Value);
+            return servers.ToDictionary(server => server, _ => PingResult.Failed(PingFailure.MissingCore));
 
         var ports = FreePorts(servers.Count * 2);
         var relayPorts = ports.Skip(servers.Count).ToList();
@@ -64,19 +72,54 @@ public static class RealPinger
 
         try
         {
-            if (relays.Count > 0 && File.Exists(XrayRunner.SingBoxPath))
+            if (relays.Count > 0)
             {
-                File.WriteAllText(relayPath, SingBoxRelay.Build(relays, physicalInterface: physicalInterface));
-                relay = Run(XrayRunner.SingBoxPath, relayPath);
-                if (relay == null || !await WaitForPort(relay, relays[0].Port))
-                    relay = null;
+                if (!File.Exists(XrayRunner.SingBoxPath))
+                {
+                    foreach (var item in relays)
+                        results[item.Server] = PingResult.Failed(PingFailure.MissingCore);
+                }
+                else
+                {
+                    try
+                    {
+                        File.WriteAllText(relayPath, SingBoxRelay.Build(relays, physicalInterface: physicalInterface));
+                        relay = Run(XrayRunner.SingBoxPath, relayPath);
+                        if (relay == null || !await WaitForPort(relay, relays[0].Port))
+                        {
+                            foreach (var item in relays)
+                                results[item.Server] = PingResult.Failed(PingFailure.RelayStart, ExitDetail(relay));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        foreach (var item in relays)
+                            results[item.Server] = PingResult.Failed(PingFailure.RelayStart, ex.GetType().Name);
+                    }
+                }
             }
 
-            File.WriteAllText(configPath, BuildConfig(servers, ports, relayPorts, physicalInterface));
-            process = Run(XrayRunner.XrayPath, configPath);
+            try
+            {
+                File.WriteAllText(configPath, BuildConfig(servers, ports, relayPorts, physicalInterface));
+            }
+            catch (Exception ex)
+            {
+                return servers.ToDictionary(server => server, _ => PingResult.Failed(PingFailure.Configuration, ex.GetType().Name));
+            }
 
-            if (process == null || !await WaitForPort(process, ports[0]))
-                return null;
+            try
+            {
+                process = Run(XrayRunner.XrayPath, configPath);
+                if (process == null || !await WaitForPort(process, ports[0]))
+                    return servers.ToDictionary(server => server,
+                        _ => PingResult.Failed(PingFailure.CoreStart, ExitDetail(process)));
+            }
+            catch (Exception ex)
+            {
+                return servers.ToDictionary(server => server,
+                    _ => PingResult.Failed(PingFailure.CoreStart, ex.GetType().Name));
+            }
 
             using var gate = new SemaphoreSlim(Parallel);
             var tasks = servers.Select(async (server, i) =>
@@ -85,8 +128,11 @@ public static class RealPinger
                 await gate.WaitAsync();
                 try
                 {
+                    if (results[server].Failure is PingFailure.MissingCore or PingFailure.RelayStart)
+                        return;
                     results[server] = await Measure(ports[i], url);
-                    progress?.Invoke(server, results[server]);
+                    if (results[server].DelayMs >= 0)
+                        progress?.Invoke(server, results[server]);
                 }
                 finally
                 {
@@ -97,9 +143,9 @@ public static class RealPinger
             await Task.WhenAll(tasks);
             return results.ToDictionary(pair => pair.Key, pair => pair.Value);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return results.ToDictionary(pair => pair.Key, pair => pair.Value);
+            return servers.ToDictionary(server => server, _ => PingResult.Failed(PingFailure.Unexpected, ex.GetType().Name));
         }
         finally
         {
@@ -141,6 +187,9 @@ public static class RealPinger
         }
     }
 
+    private static string ExitDetail(Process? process) => process is { HasExited: true }
+        ? $"exit {process.ExitCode}" : "port unavailable";
+
     private static void Delete(string path)
     {
         try
@@ -152,7 +201,7 @@ public static class RealPinger
         }
     }
 
-    internal static async Task<int> Measure(int port, string url, int timeoutMs = TimeoutMs)
+    internal static async Task<PingResult> Measure(int port, string url, int timeoutMs = TimeoutMs)
     {
         using var handler = new HttpClientHandler
         {
@@ -163,6 +212,7 @@ public static class RealPinger
         using var budget = new CancellationTokenSource(timeoutMs);
 
         var best = -1;
+        var failure = PingResult.Failed(PingFailure.Request);
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (budget.IsCancellationRequested)
@@ -175,17 +225,28 @@ public static class RealPinger
                 var ms = (int)timer.ElapsedMilliseconds;
                 if ((int)response.StatusCode < 500 && (best < 0 || ms < best))
                     best = ms;
+                else if ((int)response.StatusCode >= 500)
+                    failure = PingResult.Failed(PingFailure.HttpStatus, ((int)response.StatusCode).ToString());
             }
             catch (OperationCanceledException) when (budget.IsCancellationRequested)
             {
+                failure = PingResult.Failed(PingFailure.Timeout);
                 break;
             }
-            catch (Exception)
+            catch (HttpRequestException ex)
             {
+                var kind = ex.HttpRequestError == HttpRequestError.ProxyTunnelError
+                    ? PingFailure.ProxyTunnel : PingFailure.Request;
+                var socket = ex.InnerException is SocketException inner ? $", {inner.SocketErrorCode}" : "";
+                failure = PingResult.Failed(kind, ex.HttpRequestError + socket);
+            }
+            catch (Exception ex)
+            {
+                failure = PingResult.Failed(PingFailure.Request, ex.GetType().Name);
             }
         }
 
-        return best;
+        return best >= 0 ? PingResult.Success(best) : failure;
     }
 
     private static string BuildConfig(IReadOnlyList<ProxyServer> servers, IReadOnlyList<int> ports, IReadOnlyList<int> relayPorts, string? physicalInterface)
@@ -196,16 +257,8 @@ public static class RealPinger
 
         for (var i = 0; i < servers.Count; i++)
         {
-            JsonObject outbound;
-            try
-            {
-                outbound = XrayConfigBuilder.Outbound(servers[i], $"out-{i}", relayPorts[i]);
-                XrayConfigBuilder.BindOutbound(outbound, physicalInterface);
-            }
-            catch (Exception)
-            {
-                continue;
-            }
+            var outbound = XrayConfigBuilder.Outbound(servers[i], $"out-{i}", relayPorts[i]);
+            XrayConfigBuilder.BindOutbound(outbound, physicalInterface);
 
             outbounds.Add(outbound);
             inbounds.Add(new JsonObject

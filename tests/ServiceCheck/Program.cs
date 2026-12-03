@@ -408,10 +408,50 @@ using (var stalledProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddres
     var port = ((System.Net.IPEndPoint)stalledProxy.LocalEndpoint).Port;
     var timer = System.Diagnostics.Stopwatch.StartNew();
     var pingResult = await RealPinger.Measure(port, PingTarget.Url, 250);
-    Check(pingResult == -1 && timer.Elapsed < TimeSpan.FromSeconds(1), "ping retries share one timeout budget");
+    Check(pingResult.DelayMs == -1 && pingResult.Failure == PingFailure.Timeout
+        && timer.Elapsed < TimeSpan.FromSeconds(1), "ping retries share one timeout budget and report timeout");
     if (pending.IsCompletedSuccessfully)
         pending.Result.Dispose();
 }
+using (var failingProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+{
+    failingProxy.Start();
+    var port = ((System.Net.IPEndPoint)failingProxy.LocalEndpoint).Port;
+    var replies = Task.Run(async () =>
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var connection = await failingProxy.AcceptTcpClientAsync();
+            var stream = connection.GetStream();
+            var buffer = new byte[1024];
+            await stream.ReadAsync(buffer);
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        }
+    });
+    var pingResult = await RealPinger.Measure(port, "http://example.test/", 1500);
+    await replies.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(pingResult.Failure == PingFailure.HttpStatus && pingResult.Detail == "503",
+        "HTTP test failure keeps its status code");
+}
+var retryServers = Enumerable.Range(0, 6).Select(i => new ProxyServer { Name = $"retry-{i}" }).ToArray();
+var retryResults = retryServers.ToDictionary(server => server,
+    server => server == retryServers[0] ? PingResult.Success(42) : PingResult.Failed(PingFailure.Timeout));
+var retryCalls = new System.Collections.Concurrent.ConcurrentBag<ProxyServer>();
+var activeRetries = 0;
+var peakRetries = 0;
+await RealPinger.RetryFailed(retryServers, retryResults, async server =>
+{
+    retryCalls.Add(server);
+    var active = Interlocked.Increment(ref activeRetries);
+    peakRetries = Math.Max(peakRetries, active);
+    await Task.Delay(20);
+    Interlocked.Decrement(ref activeRetries);
+    return PingResult.Success(50);
+});
+Check(retryCalls.Count == 5 && !retryCalls.Contains(retryServers[0])
+    && retryResults.Values.All(result => result.DelayMs >= 0) && peakRetries <= 4,
+    "failed locations retry individually with bounded concurrency");
 var pingOrderSettings = new Settings(appLog);
 pingOrderSettings.Data.Profiles.Clear();
 pingOrderSettings.Data.Servers.Clear();

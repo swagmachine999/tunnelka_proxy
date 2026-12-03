@@ -4,18 +4,17 @@ namespace Tunnelka.Services;
 
 public sealed class PingService
 {
-    public async Task Ping(IReadOnlyList<ProxyServer> servers, Action<ProxyServer> done)
-    {
-        await PingReal(servers, done);
-    }
+    private readonly AppLog _log;
 
-    private async Task PingReal(IReadOnlyList<ProxyServer> servers, Action<ProxyServer> done)
+    public PingService(AppLog log) => _log = log;
+
+    public async Task Ping(IReadOnlyList<ProxyServer> servers, Action<ProxyServer> done)
     {
         if (servers.Count == 0)
             return;
 
         var reported = new HashSet<ProxyServer>();
-        void Report(ProxyServer server, int ms)
+        void Report(ProxyServer server, PingResult result)
         {
             lock (reported)
             {
@@ -23,7 +22,14 @@ public sealed class PingService
                     return;
             }
 
-            server.PingMs = ms;
+            server.PingMs = result.DelayMs;
+            server.PingError = result.Message;
+            if (result.Failure != PingFailure.None)
+            {
+                var name = server.Name.Replace('\r', ' ').Replace('\n', ' ');
+                var detail = result.Detail.Length > 0 ? $", {result.Detail}" : "";
+                _log.Write($"Пинг {name}: {result.Message} ({result.Failure}{detail})");
+            }
             done(server);
         }
 
