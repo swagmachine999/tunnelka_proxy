@@ -434,6 +434,29 @@ using (var failingProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddres
     Check(pingResult.Failure == PingFailure.HttpStatus && pingResult.Detail == "503",
         "HTTP test failure keeps its status code");
 }
+using (var backupProxy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+{
+    backupProxy.Start();
+    var port = ((System.Net.IPEndPoint)backupProxy.LocalEndpoint).Port;
+    var replies = Task.Run(async () =>
+    {
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            using var connection = await backupProxy.AcceptTcpClientAsync();
+            var stream = connection.GetStream();
+            var buffer = new byte[1024];
+            await stream.ReadAsync(buffer);
+            var status = attempt < 2 ? "503 Service Unavailable" : "204 No Content";
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        }
+    });
+    var pingResult = await RealPinger.Measure(port,
+        new[] { "http://primary.test/generate_204", "http://backup.test/generate_204" }, 1500);
+    await replies.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(pingResult.DelayMs >= 0 && pingResult.Source == "backup.test",
+        "fallback URL returns a real proxy request time and its source");
+}
 var retryServers = Enumerable.Range(0, 6).Select(i => new ProxyServer { Name = $"retry-{i}" }).ToArray();
 var retryResults = retryServers.ToDictionary(server => server,
     server => server == retryServers[0] ? PingResult.Success(42) : PingResult.Failed(PingFailure.Timeout));

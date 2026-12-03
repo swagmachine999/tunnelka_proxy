@@ -781,6 +781,7 @@ public sealed class Session : IDisposable
                 {
                     server.PingMs = -1;
                     server.PingError = "Не найдены файлы VPN";
+                    server.PingSource = "";
                 }
                 CardsChanged?.Invoke();
                 Hint?.Invoke(L.T("Для проверки пинга нужны файлы VPN"), Tone.Mid);

@@ -11,17 +11,17 @@ namespace Tunnelka.Services;
 public static class RealPinger
 {
     private const int Parallel = 4;
-    private const int TimeoutMs = 8000;
+    private const int TimeoutMs = 10000;
 
-    public static async Task<Dictionary<ProxyServer, PingResult>> PingAsync(IReadOnlyList<ProxyServer> servers, string url,
+    public static async Task<Dictionary<ProxyServer, PingResult>> PingAsync(IReadOnlyList<ProxyServer> servers, IReadOnlyList<string> urls,
         Action<ProxyServer, PingResult>? progress = null)
     {
-        var results = await TryBatch(servers, url, progress);
+        var results = await TryBatch(servers, urls, progress);
         if (servers.Count == 1)
             return results;
 
         await RetryFailed(servers, results, async server =>
-            (await TryBatch(new[] { server }, url))[server], progress);
+            (await TryBatch(new[] { server }, urls))[server], progress);
         return results;
     }
 
@@ -49,7 +49,7 @@ public static class RealPinger
         }));
     }
 
-    private static async Task<Dictionary<ProxyServer, PingResult>> TryBatch(IReadOnlyList<ProxyServer> servers, string url,
+    private static async Task<Dictionary<ProxyServer, PingResult>> TryBatch(IReadOnlyList<ProxyServer> servers, IReadOnlyList<string> urls,
         Action<ProxyServer, PingResult>? progress = null)
     {
         var results = new ConcurrentDictionary<ProxyServer, PingResult>(servers.Select(s =>
@@ -130,7 +130,7 @@ public static class RealPinger
                 {
                     if (results[server].Failure is PingFailure.MissingCore or PingFailure.RelayStart)
                         return;
-                    results[server] = await Measure(ports[i], url);
+                    results[server] = await Measure(ports[i], urls);
                     if (results[server].DelayMs >= 0)
                         progress?.Invoke(server, results[server]);
                 }
@@ -201,16 +201,52 @@ public static class RealPinger
         }
     }
 
-    internal static async Task<PingResult> Measure(int port, string url, int timeoutMs = TimeoutMs)
+    internal static Task<PingResult> Measure(int port, string url, int timeoutMs = TimeoutMs) =>
+        Measure(port, new[] { url }, timeoutMs);
+
+    internal static async Task<PingResult> Measure(int port, IReadOnlyList<string> urls, int timeoutMs = TimeoutMs)
     {
         using var handler = new HttpClientHandler
         {
             Proxy = new WebProxy($"http://127.0.0.1:{port}"),
-            UseProxy = true
+            UseProxy = true,
+            AllowAutoRedirect = false
         };
         using var client = new HttpClient(handler);
         using var budget = new CancellationTokenSource(timeoutMs);
+        var timer = Stopwatch.StartNew();
+        var failures = new List<(string Host, PingResult Result)>();
 
+        for (var i = 0; i < urls.Count; i++)
+        {
+            var remaining = timeoutMs - (int)timer.ElapsedMilliseconds;
+            if (remaining <= 0)
+                break;
+
+            var host = new Uri(urls[i]).Host;
+            var result = await MeasureTarget(client, urls[i], Math.Max(1, remaining / (urls.Count - i)), budget.Token);
+            if (result.DelayMs >= 0)
+                return result;
+            failures.Add((host, result));
+        }
+
+        if (failures.Count == 0)
+            return PingResult.Failed(PingFailure.Timeout);
+        if (urls.Count == 1)
+            return failures[0].Result;
+
+        var kind = failures.Count < urls.Count ? PingFailure.Timeout
+            : failures.Select(item => item.Result.Failure).Distinct().Count() == 1
+            ? failures[0].Result.Failure : PingFailure.TargetsFailed;
+        var detail = string.Join("; ", failures.Select(item =>
+            $"{item.Host}: {item.Result.Failure} {item.Result.Detail}".TrimEnd()));
+        return PingResult.Failed(kind, detail);
+    }
+
+    private static async Task<PingResult> MeasureTarget(HttpClient client, string url, int timeoutMs, CancellationToken token)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(timeoutMs);
         var best = -1;
         var failure = PingResult.Failed(PingFailure.Request);
         for (var attempt = 0; attempt < 2; attempt++)
@@ -223,9 +259,9 @@ public static class RealPinger
                 var timer = Stopwatch.StartNew();
                 using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, budget.Token);
                 var ms = (int)timer.ElapsedMilliseconds;
-                if ((int)response.StatusCode < 500 && (best < 0 || ms < best))
+                if (response.StatusCode == HttpStatusCode.NoContent && (best < 0 || ms < best))
                     best = ms;
-                else if ((int)response.StatusCode >= 500)
+                else if (response.StatusCode != HttpStatusCode.NoContent)
                     failure = PingResult.Failed(PingFailure.HttpStatus, ((int)response.StatusCode).ToString());
             }
             catch (OperationCanceledException) when (budget.IsCancellationRequested)
@@ -246,7 +282,7 @@ public static class RealPinger
             }
         }
 
-        return best >= 0 ? PingResult.Success(best) : failure;
+        return best >= 0 ? PingResult.Success(best, new Uri(url).Host) : failure;
     }
 
     private static string BuildConfig(IReadOnlyList<ProxyServer> servers, IReadOnlyList<int> ports, IReadOnlyList<int> relayPorts, string? physicalInterface)

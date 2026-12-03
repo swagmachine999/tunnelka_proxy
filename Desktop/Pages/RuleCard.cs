@@ -80,7 +80,7 @@ public sealed class RuleCard : Border
                 header.Children.Add(name);
                 header.Children.Add(ping);
                 var location = new MenuItem { Header = header };
-                ToolTip.SetTip(location, server.PingMs < 0 && server.PingError.Length > 0 ? L.T(server.PingError) : null);
+                ToolTip.SetTip(location, PingTip(server));
                 var link = server.Link;
                 location.Click += (_, _) => SetRoute(rule, null, link);
                 provider.Items.Add(location);
@@ -95,7 +95,7 @@ public sealed class RuleCard : Border
             foreach (var (server, ping, item) in pingLabels)
             {
                 ping.Text = PingText(server.PingMs);
-                ToolTip.SetTip(item, server.PingMs < 0 && server.PingError.Length > 0 ? L.T(server.PingError) : null);
+                ToolTip.SetTip(item, PingTip(server));
             }
             menu.Open(button);
         };
@@ -107,6 +107,13 @@ public sealed class RuleCard : Border
         null => "",
         < 0 => "n/a",
         var ms => $"{ms} ms"
+    };
+
+    private static string? PingTip(ProxyServer server) => server.PingMs switch
+    {
+        < 0 when server.PingError.Length > 0 => L.T(server.PingError),
+        >= 0 when server.PingSource.Length > 0 => L.F("Проверено через {0}", server.PingSource),
+        _ => null
     };
 
     private void AddChoice(ContextMenu menu, string title, RoutingRule rule, string? action, string? link)

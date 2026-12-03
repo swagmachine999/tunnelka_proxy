@@ -207,7 +207,9 @@ public sealed class ServerRowView : Border
             var ms => $"{ms} ms"
         };
         _ping.Text = text;
-        ToolTip.SetTip(this, Server.PingMs < 0 && Server.PingError.Length > 0 ? L.T(Server.PingError) : null);
+        var tip = Server.PingMs < 0 ? L.T(Server.PingError)
+            : Server.PingSource.Length > 0 ? L.F("Проверено через {0}", Server.PingSource) : null;
+        ToolTip.SetTip(this, tip);
         var key = Ui.ToneBrush(Session.PingTone(Server.PingMs));
         if (key == _pingKey)
             return;

@@ -24,16 +24,19 @@ public sealed class PingService
 
             server.PingMs = result.DelayMs;
             server.PingError = result.Message;
+            server.PingSource = result.Source;
+            var name = server.Name.Replace('\r', ' ').Replace('\n', ' ');
             if (result.Failure != PingFailure.None)
             {
-                var name = server.Name.Replace('\r', ' ').Replace('\n', ' ');
                 var detail = result.Detail.Length > 0 ? $", {result.Detail}" : "";
                 _log.Write($"Пинг {name}: {result.Message} ({result.Failure}{detail})");
             }
+            else if (result.Source.Length > 0 && result.Source != new Uri(PingTarget.Url).Host)
+                _log.Write($"Пинг {name}: резервный адрес {result.Source}");
             done(server);
         }
 
-        var results = await RealPinger.PingAsync(servers, PingTarget.Url, Report);
+        var results = await RealPinger.PingAsync(servers, PingTarget.Urls, Report);
         foreach (var pair in results)
             Report(pair.Key, pair.Value);
     }
