@@ -62,7 +62,8 @@ public static class RealPinger
         var relayPorts = ports.Skip(servers.Count).ToList();
         var relays = servers.Select((server, i) => (Server: server, Port: relayPorts[i]))
             .Where(r => SingBoxRelay.Needs(r.Server)).ToList();
-        var physicalInterface = NetworkAdapters.OwnTunnelActive() ? NetworkAdapters.Physical() : null;
+        var physicalInterface = NetworkAdapters.OwnTunnelActive() || NetworkAdapters.OtherTunnel() != null
+            ? NetworkAdapters.Physical() : null;
 
         Directory.CreateDirectory(XrayRunner.ConfigDir);
         var id = Guid.NewGuid().ToString("N");
