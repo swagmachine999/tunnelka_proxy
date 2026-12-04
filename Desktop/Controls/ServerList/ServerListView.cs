@@ -128,8 +128,26 @@ public sealed class ServerListView : UserControl
             _session.Select(r.Server);
             _ = _session.Connect();
         };
+        row.JsonRequested += async r => await ShowJson(r.Server);
         row.DeleteRequested += r => _session.Delete(r.Server);
         Add(new Item(row, row, null));
+    }
+
+    private async Task ShowJson(ProxyServer server)
+    {
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        try
+        {
+            await XrayJsonDialog.Show(owner, server, XrayJsonExport.Build(server));
+        }
+        catch (NotSupportedException ex)
+        {
+            await MessageDialog.Show(owner, ex.Message);
+        }
+        catch (Exception)
+        {
+            await MessageDialog.Show(owner, L.T("Не удалось создать Xray JSON для этой локации"));
+        }
     }
 
     private async Task ConfirmDelete(SubscriptionInfo info)

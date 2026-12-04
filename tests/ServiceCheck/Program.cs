@@ -70,6 +70,17 @@ var notedQuery = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@
 Check(notedQuery.Name == "Name" && notedQuery.Description == "Быстрый сервер", "provider description is read from the query");
 var plain = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=tcp#Name");
 Check(plain.Name == "Name" && plain.Description == "", "no description when the provider sends none");
+var routerJson = JsonNode.Parse(XrayJsonExport.Build(plain))!;
+Check(routerJson["inbounds"]!.AsArray().Count == 2
+    && routerJson["inbounds"]![0]!["settings"]!["auth"] is null
+    && routerJson["metrics"] is null
+    && routerJson["outbounds"]![0]!["settings"]!["vnext"]![0]!["users"]![0]!["id"]!.ToString() == plain.Secret
+    && routerJson["routing"]!["rules"]![0]!["outboundTag"]!.ToString() == "proxy",
+    "Xray JSON export has a standalone location config without app credentials");
+var unsupportedExport = false;
+try { XrayJsonExport.Build(new ProxyServer { Protocol = "tuic" }); }
+catch (NotSupportedException) { unsupportedExport = true; }
+Check(unsupportedExport, "TUIC is not presented as an Xray JSON configuration");
 var vmessUri = LinkParser.Parse("vmess://11111111-1111-1111-1111-111111111111@vpn.example.com:443?encryption=auto&type=ws&security=tls&sni=front.example.com&host=front.example.com&path=%2Fstream#VMess");
 Check(vmessUri.Protocol == "vmess" && vmessUri.Method == "auto" && vmessUri.Network == "ws"
     && vmessUri.Sni == "front.example.com" && vmessUri.Path == "/stream",
@@ -242,6 +253,11 @@ Check(chainOutbounds.Count == 2 && chainOutbounds[0]["streamSettings"]!["sockopt
     && chainOutbounds[1]["tag"]!.ToString() == "out-3-provider-1"
     && chainOutbounds[1]["settings"]!["noises"]![0]!["type"]!.ToString() == "rand"
     && chainOutbounds[1]["streamSettings"]!["sockopt"]!["interface"]!.ToString() == "Ethernet", "provider dialer chain is preserved and bound to the physical adapter");
+var chainExport = JsonNode.Parse(XrayJsonExport.Build(chainServer))!;
+Check(chainExport["outbounds"]!.AsArray().Count == 3
+    && chainExport["outbounds"]![0]!["streamSettings"]!["sockopt"]!["dialerProxy"]!.ToString() == "proxy-provider-1"
+    && chainExport["outbounds"]![1]!["settings"]!["noises"]![0]!["type"]!.ToString() == "rand",
+    "Xray JSON export keeps the provider dialer chain");
 var balancedFeed = """
     [{"remarks":"Germany","outbounds":[{"tag":"primary","protocol":"vless","settings":{"vnext":[{"address":"vpn.example.com","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"grpc","security":"tls","sockopt":{"dialerProxy":"noise"}}},{"tag":"backup","protocol":"vless","settings":{"vnext":[{"address":"backup.example.com","port":443,"users":[{"id":"33333333-3333-3333-3333-333333333333"}]}]},"streamSettings":{"network":"grpc","security":"tls"}},{"tag":"noise","protocol":"freedom","settings":{"noises":[{"type":"rand","delay":"1-2","packet":"1-2"}]}}],"routing":{"balancers":[{"tag":"provider-balance","selector":["primary","backup"],"fallbackTag":"primary","strategy":{"type":"leastPing"}}]},"burstObservatory":{"pingConfig":{"sampling":2,"destination":"https://www.gstatic.com/generate_204","interval":"15s","timeout":"4s"}}}]
     """;
@@ -250,6 +266,11 @@ Check(chainServer.ProviderBalancedJson.Length > 0 && otherChainServer.ProviderBa
 var balancedPath = ProviderOutbounds.BuildPath(chainServer, "out-3", 10810, "Ethernet");
 Check(balancedPath.Balanced && balancedPath.Outbounds.Count == 3 && balancedPath.Balancer!["selector"]!.AsArray().Count == 2
     && balancedPath.Balancer["fallbackTag"]!.ToString() == "out-3-provider-0", "provider backup candidates and fallback are preserved");
+var balancedExport = JsonNode.Parse(XrayJsonExport.Build(chainServer))!;
+Check(balancedExport["routing"]!["rules"]![0]!["balancerTag"]!.ToString() == "proxy-balancer"
+    && balancedExport["routing"]!["balancers"]![0]!["selector"]!.AsArray().Count == 2
+    && balancedExport["burstObservatory"]!["subjectSelector"]!.AsArray().Count == 2,
+    "Xray JSON export keeps the provider balancer and its probes");
 var chainedConfig = JsonNode.Parse(XrayConfigBuilder.Build(chainServer, new RoutingSettings(), splitServers: new[] { (chainServer, 10900, 10901) }))!;
 var chainedTags = chainedConfig["outbounds"]!.AsArray().Select(outbound => outbound!["tag"]!.ToString()).ToArray();
 Check(chainedTags.Distinct().Count() == chainedTags.Length && chainedTags.Contains("proxy-provider-1") && chainedTags.Contains("split-0-provider-1")

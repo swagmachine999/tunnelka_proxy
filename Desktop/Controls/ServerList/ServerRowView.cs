@@ -142,10 +142,13 @@ public sealed class ServerRowView : Border
 
         var connectItem = new MenuItem { Header = L.T("Подключиться") };
         connectItem.Click += (_, _) => ConnectRequested?.Invoke(this);
+        var jsonItem = new MenuItem { Header = "Xray JSON" };
+        jsonItem.Click += (_, _) => JsonRequested?.Invoke(this);
         var deleteItem = new MenuItem { Header = L.T("Удалить") };
         deleteItem.Click += (_, _) => DeleteRequested?.Invoke(this);
         var menu = new ContextMenu();
         menu.Items.Add(connectItem);
+        menu.Items.Add(jsonItem);
         menu.Items.Add(deleteItem);
         ContextMenu = menu;
 
@@ -160,6 +163,8 @@ public sealed class ServerRowView : Border
     public event Action<ServerRowView>? Selected;
 
     public event Action<ServerRowView>? ConnectRequested;
+
+    public event Action<ServerRowView>? JsonRequested;
 
     public event Action<ServerRowView>? DeleteRequested;
 
