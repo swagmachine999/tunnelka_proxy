@@ -79,6 +79,8 @@ public static class XrayConfigBuilder
             {
                 ["system"] = new JsonObject
                 {
+                    ["statsInboundUplink"] = true,
+                    ["statsInboundDownlink"] = true,
                     ["statsOutboundUplink"] = true,
                     ["statsOutboundDownlink"] = true
                 }

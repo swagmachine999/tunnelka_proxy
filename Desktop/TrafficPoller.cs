@@ -35,17 +35,10 @@ public sealed class TrafficPoller : IDisposable
         {
             var json = await Http.GetStringAsync($"http://127.0.0.1:{XrayConfigBuilder.MetricsPort}/debug/vars");
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("stats", out var stats) ||
-                !stats.TryGetProperty("outbound", out var outbound))
+            if (!doc.RootElement.TryGetProperty("stats", out var stats))
                 return;
 
-            Updated?.Invoke(new TrafficCounters
-            {
-                ProxyDown = Read(outbound, "proxy", "downlink"),
-                ProxyUp = Read(outbound, "proxy", "uplink"),
-                DirectDown = Read(outbound, "direct", "downlink"),
-                DirectUp = Read(outbound, "direct", "uplink")
-            });
+            Updated?.Invoke(TrafficMetrics.Read(stats));
         }
         catch (Exception)
         {
@@ -55,11 +48,6 @@ public sealed class TrafficPoller : IDisposable
             _busy = false;
         }
     }
-
-    private static long Read(JsonElement outbound, string tag, string direction) =>
-        outbound.TryGetProperty(tag, out var node) && node.TryGetProperty(direction, out var value) && value.TryGetInt64(out var number)
-            ? number
-            : 0;
 
     public void Dispose() => _timer.Stop();
 }
