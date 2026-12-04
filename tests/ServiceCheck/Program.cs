@@ -170,6 +170,43 @@ Check(SubscriptionUrl.JsonVariant("https://example.com/sub/key?device=1") == "ht
 Check(SubscriptionUrl.JsonVariant("https://example.com/sub/key/json?device=1") == "https://example.com/sub/key/json?device=1", "json subscription variant is not appended twice");
 DescriptionFeed.Apply(feedServers, "vless://not-json");
 Check(DescriptionFeed.Read("[broken").Count == 0, "broken description feed is ignored");
+using (var subscriptionListener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+{
+    subscriptionListener.Start();
+    var subscriptionPort = ((System.Net.IPEndPoint)subscriptionListener.LocalEndpoint).Port;
+    var seenRequests = new List<string>();
+    var subscriptionReplies = Task.Run(async () =>
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            using var connection = await subscriptionListener.AcceptTcpClientAsync();
+            var stream = connection.GetStream();
+            var buffer = new byte[8192];
+            var length = await stream.ReadAsync(buffer);
+            var requestText = System.Text.Encoding.ASCII.GetString(buffer, 0, length);
+            seenRequests.Add(requestText);
+            var body = i switch
+            {
+                0 => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+                    "vless://11111111-1111-1111-1111-111111111111@127.0.0.1:443?type=tcp#Local")),
+                1 => "[]",
+                _ => "[{\"remarks\":\"Local\",\"meta\":{\"serverDescription\":\"Recovered\"}}]"
+            };
+            var payload = System.Text.Encoding.UTF8.GetBytes(body);
+            var headers = System.Text.Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
+            await stream.WriteAsync(headers);
+            await stream.WriteAsync(payload);
+        }
+    });
+    var localSubscription = await SubscriptionLoader.LoadAsync($"http://127.0.0.1:{subscriptionPort}/subscription", sendHwid: false);
+    await subscriptionReplies.WaitAsync(TimeSpan.FromSeconds(5));
+    Check(localSubscription.Servers.Single().Description == "Recovered"
+        && seenRequests[0].Contains("Tunnelka/") && seenRequests[1].Contains("Tunnelka/")
+        && seenRequests[1].Contains("/subscription/json") && seenRequests[2].Contains("Happ/2.0")
+        && seenRequests.All(request => !request.Contains("x-hwid", StringComparison.OrdinalIgnoreCase)),
+        "legacy description request restores captions without changing the main user agent or HWID choice");
+}
 var chainServer = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111" + "@vpn.example.com:443?type=grpc&security=tls&serviceName=tunnel#Germany");
 var otherChainServer = LinkParser.Parse("vless://22222222-2222-2222-2222-222222222222" + "@vpn.example.com:443?type=grpc&security=tls&serviceName=tunnel#Germany");
 var chainFeed = """
