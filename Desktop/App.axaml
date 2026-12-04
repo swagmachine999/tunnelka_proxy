@@ -179,6 +179,7 @@
     <Style Selector="Button.auto-action">
       <Setter Property="CornerRadius" Value="12" />
       <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
     <Style Selector="Button.auto-action /template/ ContentPresenter#PART_ContentPresenter">

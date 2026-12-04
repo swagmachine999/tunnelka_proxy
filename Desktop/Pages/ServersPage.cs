@@ -32,7 +32,15 @@ public sealed class ServersPage : UserControl
         _search = new ServerSearchBox();
         _search.QueryChanged += () => _list!.Filter(_search.Query);
 
-        _auto = new Button { Width = 88, Height = 44, Padding = new Thickness(0), FontSize = 13 };
+        _auto = new Button
+        {
+            Width = 88,
+            Height = 44,
+            Padding = new Thickness(0),
+            FontSize = 15 * 1.1,
+            FontWeight = FontWeight.SemiBold,
+            FontFamily = new FontFamily("Segoe UI")
+        };
         _auto.Classes.Add("auto-action");
         _auto.Click += (_, _) => _session.Select(_session.Autos.For());
 
