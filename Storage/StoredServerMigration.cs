@@ -14,7 +14,9 @@ public static class StoredServerMigration
             var needsXhttpExtra = server.XhttpExtra.Length == 0 && server.Link.Contains("extra=", StringComparison.OrdinalIgnoreCase);
             var needsGrpcAuthority = server.GrpcAuthority.Length == 0 && (server.Link.Contains("authority=", StringComparison.OrdinalIgnoreCase)
                 || server.Network == "grpc" && server.Link.Contains("host=", StringComparison.OrdinalIgnoreCase));
-            if (!needsMask && !needsCertName && !needsCertPin && !needsXhttpExtra && !needsGrpcAuthority)
+            var needsPlugin = server.Protocol == "ss" && server.Plugin.Length == 0
+                && server.Link.Contains("plugin=", StringComparison.OrdinalIgnoreCase);
+            if (!needsMask && !needsCertName && !needsCertPin && !needsXhttpExtra && !needsGrpcAuthority && !needsPlugin)
                 continue;
 
             try
@@ -30,6 +32,11 @@ public static class StoredServerMigration
                     server.XhttpExtra = parsed.XhttpExtra;
                 if (needsGrpcAuthority)
                     server.GrpcAuthority = parsed.GrpcAuthority;
+                if (needsPlugin)
+                {
+                    server.Plugin = parsed.Plugin;
+                    server.PluginOptions = parsed.PluginOptions;
+                }
             }
             catch (Exception)
             {

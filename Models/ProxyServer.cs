@@ -32,6 +32,8 @@ public class ProxyServer
     public string Password { get; set; } = "";
     public string Obfs { get; set; } = "";
     public string ObfsPassword { get; set; } = "";
+    public string Plugin { get; set; } = "";
+    public string PluginOptions { get; set; } = "";
     public string Congestion { get; set; } = "";
     public string UdpRelayMode { get; set; } = "";
     public string FinalMask { get; set; } = "";
@@ -60,6 +62,7 @@ public class ProxyServer
         && VerifyPeerCertByName == other.VerifyPeerCertByName
         && PinnedPeerCertSha256 == other.PinnedPeerCertSha256
         && Obfs == other.Obfs && ObfsPassword == other.ObfsPassword
+        && Plugin == other.Plugin && PluginOptions == other.PluginOptions
         && Congestion == other.Congestion && UdpRelayMode == other.UdpRelayMode
         && FinalMask == other.FinalMask;
 }

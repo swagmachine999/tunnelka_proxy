@@ -282,8 +282,18 @@ public static class LinkParser
         }
 
         var queryIndex = body.IndexOf('?');
+        var plugin = "";
+        var pluginOptions = "";
         if (queryIndex >= 0)
+        {
+            var specification = HttpUtility.ParseQueryString(body[(queryIndex + 1)..])["plugin"] ?? "";
+            var separator = specification.IndexOf(';');
+            plugin = separator < 0 ? specification : specification[..separator];
+            pluginOptions = separator < 0 ? "" : specification[(separator + 1)..];
+            if (plugin.Length > 0 && plugin is not ("obfs-local" or "v2ray-plugin"))
+                throw new FormatException(L.F("Плагин {0} не поддерживается", plugin));
             body = body[..queryIndex];
+        }
 
         body = body.TrimEnd('/');
 
@@ -316,7 +326,9 @@ public static class LinkParser
             Method = userInfo[..colon],
             Secret = userInfo[(colon + 1)..],
             Address = hostPort[..portColon].Trim('[', ']'),
-            Port = int.Parse(hostPort[(portColon + 1)..])
+            Port = int.Parse(hostPort[(portColon + 1)..]),
+            Plugin = plugin,
+            PluginOptions = pluginOptions
         };
     }
 }

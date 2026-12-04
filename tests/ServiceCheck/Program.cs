@@ -289,20 +289,31 @@ if (File.Exists(XrayRunner.SingBoxPath))
     try
     {
         var coreTuic = LinkParser.Parse("tuic://11111111-1111-1111-1111-111111111111:synthetic-password@vpn.example.com:443?sni=front.example.com&alpn=h3#TUIC");
-        File.WriteAllText(configPath, SingBoxRelay.Build(new[] { (coreTuic, 10809) }));
-        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(XrayRunner.SingBoxPath)
+        var ssPlugin = LinkParser.Parse("ss://YWVzLTI1Ni1nY206c3ludGhldGljLXBhc3N3b3Jk@vpn.example.com:443?plugin=v2ray-plugin%3Bmode%3Dwebsocket%3Bhost%3Dfront.example.com#SS Plugin");
+        Check(ssPlugin.Plugin == "v2ray-plugin" && ssPlugin.PluginOptions == "mode=websocket;host=front.example.com"
+            && SingBoxRelay.Needs(ssPlugin), "Shadowsocks link keeps its SIP003 plugin options");
+        var storedPlugin = new Tunnelka.Storage.AppData();
+        storedPlugin.Servers.Add(new ProxyServer { Protocol = "ss", Link = ssPlugin.Link });
+        Tunnelka.Storage.StoredServerMigration.Apply(storedPlugin);
+        Check(storedPlugin.Servers[0].Plugin == ssPlugin.Plugin && storedPlugin.Servers[0].PluginOptions == ssPlugin.PluginOptions,
+            "saved Shadowsocks links recover plugin settings");
+        foreach (var relayServer in new[] { coreTuic, ssPlugin })
         {
-            ArgumentList = { "check", "-c", configPath },
-            WorkingDirectory = Path.GetDirectoryName(XrayRunner.SingBoxPath)!,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true
-        })!;
-        var completed = process.WaitForExit(10000);
-        if (!completed)
-            process.Kill(true);
-        Check(completed && process.ExitCode == 0, "installed sing-box accepts TUIC relay");
+            File.WriteAllText(configPath, SingBoxRelay.Build(new[] { (relayServer, 10809) }));
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(XrayRunner.SingBoxPath)
+            {
+                ArgumentList = { "check", "-c", configPath },
+                WorkingDirectory = Path.GetDirectoryName(XrayRunner.SingBoxPath)!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            })!;
+            var completed = process.WaitForExit(10000);
+            if (!completed)
+                process.Kill(true);
+            Check(completed && process.ExitCode == 0, "installed sing-box accepts " + relayServer.Name);
+        }
     }
     finally
     {

@@ -6,7 +6,8 @@ namespace Tunnelka.Services;
 
 public static class SingBoxRelay
 {
-    public static bool Needs(ProxyServer server) => server.Protocol == "tuic";
+    public static bool Needs(ProxyServer server) => server.Protocol == "tuic"
+        || server.Protocol == "ss" && server.Plugin.Length > 0;
 
     public static string Build(IReadOnlyList<(ProxyServer Server, int Port)> relays, bool secure = false,
         string? physicalInterface = null, Func<ProxyServer, string?>? resolvedAddress = null)
@@ -58,6 +59,19 @@ public static class SingBoxRelay
 
     private static JsonObject Outbound(ProxyServer s, string tag, string? resolvedAddress)
     {
+        if (s.Protocol == "ss")
+            return new JsonObject
+            {
+                ["type"] = "shadowsocks",
+                ["tag"] = tag,
+                ["server"] = resolvedAddress ?? s.Address,
+                ["server_port"] = s.Port,
+                ["method"] = s.Method,
+                ["password"] = s.Secret,
+                ["plugin"] = s.Plugin,
+                ["plugin_opts"] = s.PluginOptions
+            };
+
         var outbound = new JsonObject
         {
             ["type"] = "tuic",
