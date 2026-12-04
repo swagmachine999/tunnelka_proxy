@@ -160,6 +160,9 @@ var feedJson = "[{\"remarks\":\"Германия\",\"meta\":{\"serverDescription
 var feedServers = new List<ProxyServer> { new() { Name = "Германия" }, new() { Name = "Без заметки" }, new() { Name = "Другая" } };
 DescriptionFeed.Apply(feedServers, feedJson);
 Check(feedServers[0].Description == "Быстрый сервер" && feedServers[1].Description == "" && feedServers[2].Description == "", "descriptions from the json feed are matched by name");
+var directFeed = "[{\"remarks\":\"Без заметки\",\"serverDescription\":\"Для любых задач\"}]";
+DescriptionFeed.Apply(feedServers, directFeed);
+Check(feedServers[1].Description == "Для любых задач", "top-level server descriptions from Xray JSON are read");
 feedServers[0].Description = "Описание из ссылки";
 DescriptionFeed.Apply(feedServers, feedJson);
 Check(feedServers[0].Description == "Описание из ссылки", "json feed does not replace a description from the link");
