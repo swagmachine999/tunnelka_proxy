@@ -46,11 +46,21 @@ ProxyServer Srv(string name, string address, string sub, string secret = "id") =
 var autoCandidates = new List<ProxyServer> { Srv("Первый", "1.1.1.1", "https://a"), Srv("Второй", "2.2.2.2", "https://b") };
 var automatic = new AutoServers(autoCandidates);
 Check(automatic.Members().SequenceEqual(autoCandidates), "auto considers locations from every provider");
-Check(ReferenceEquals(automatic.Restore("auto:https://a"), automatic.For()), "old provider auto choice restores as global auto");
+var scopedAuto = automatic.For("https://a");
+Check(ReferenceEquals(automatic.Restore("auto:https://a"), scopedAuto)
+    && automatic.Members(scopedAuto).SequenceEqual(new[] { autoCandidates[0] })
+    && AutoServers.Link(scopedAuto) == "auto:https://a",
+    "subscription auto stays within its provider and restores independently");
+Check(ReferenceEquals(automatic.Restore("auto"), automatic.For()) && AutoServers.Link(automatic.For()) == "auto",
+    "global auto keeps its own selection");
 autoCandidates.Add(Srv("Третий", "3.3.3.3", "https://c"));
 Check(automatic.Members().Count == 3, "auto sees locations added after refresh");
 var providerAuto = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111" + "@vpn.example.com:443?type=tcp#%E2%9A%A1%20%D0%90%D0%B2%D1%82%D0%BE");
 Check(providerAuto.Name == "⚡ Авто" && !AutoServers.IsAuto(providerAuto), "provider auto link remains a selectable server");
+Check(AutoServers.ShouldShowFor(autoCandidates.Take(2).ToList())
+    && !AutoServers.ShouldShowFor(new[] { autoCandidates[0], providerAuto })
+    && !AutoServers.ShouldShowFor(new[] { autoCandidates[0] }),
+    "subscription auto appears for multiple locations without duplicating a provided auto");
 var oldSelected = Srv("Германия", "1.1.1.1", "https://a");
 var refreshed = new List<ProxyServer> { Srv("Другой", "9.9.9.9", "https://b"), Srv("Франция", "2.2.2.2", "https://a"), Srv("Германия 2", "1.1.1.1", "https://a"), Srv("Германия", "3.3.3.3", "https://a") };
 Check(oldSelected.IsSameAs(Srv("переименован", "1.1.1.1", "https://a")), "same endpoint is same server even if renamed");

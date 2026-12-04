@@ -36,10 +36,12 @@ public sealed class ServersPage : UserControl
         {
             Width = 88,
             Height = 44,
-            Padding = new Thickness(0),
+            Padding = new Thickness(0, 4, 0, 0),
             FontSize = 15 * 1.1,
             FontWeight = FontWeight.SemiBold,
-            FontFamily = new FontFamily("Segoe UI")
+            FontFamily = new FontFamily("Segoe UI"),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
         };
         _auto.Classes.Add("auto-action");
         _auto.Click += (_, _) => _session.Select(_session.Autos.For());
@@ -153,7 +155,7 @@ public sealed class ServersPage : UserControl
     {
         _auto.IsVisible = _session.Data.Servers.Count > 0;
         _auto.IsEnabled = !_session.Busy;
-        _auto.Classes.Set("auto-selected", AutoServers.IsAuto(_session.Selected));
+        _auto.Classes.Set("auto-selected", _session.Selected is { SubscriptionUrl: null } selected && AutoServers.IsAuto(selected));
     }
 
     private static Button ActionButton(string text)

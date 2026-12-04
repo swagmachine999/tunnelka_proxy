@@ -173,7 +173,7 @@ public sealed class Session : IDisposable
             _ = SwitchLive();
     }
 
-    public string SelectedLink() => AutoServers.IsAuto(Selected) ? AutoServers.Link() : Selected?.Link ?? "";
+    public string SelectedLink() => AutoServers.IsAuto(Selected) ? AutoServers.Link(Selected!) : Selected?.Link ?? "";
 
     public void Toggle()
     {
@@ -239,7 +239,7 @@ public sealed class Session : IDisposable
                 return;
             }
             Hint?.Invoke(L.T("Ищу самый быстрый сервер…"), Tone.Muted);
-            server = await FindFastest();
+            server = await FindFastest(server!);
             if (server == null)
             {
                 Hint?.Invoke(L.T("Ни один сервер не ответил"), Tone.Bad);
@@ -694,7 +694,7 @@ public sealed class Session : IDisposable
 
     private void AfterServersChanged()
     {
-        if (Selected == null || (AutoServers.IsAuto(Selected) ? Data.Servers.Count == 0 : !Data.Servers.Contains(Selected)))
+        if (Selected == null || (AutoServers.IsAuto(Selected) ? Autos.Members(Selected).Count == 0 : !Data.Servers.Contains(Selected)))
             Selected = (AutoServers.IsAuto(Selected) ? null : ServerMatcher.Successor(Selected, Data.Servers)) ?? Data.Servers.FirstOrDefault();
 
         ServersChanged?.Invoke();
@@ -752,7 +752,7 @@ public sealed class Session : IDisposable
 
         if (AutoServers.IsAuto(server))
         {
-            var best = await FindFastest();
+            var best = await FindFastest(server);
             CardsChanged?.Invoke();
             StateChanged?.Invoke();
             if (best != null)
@@ -765,11 +765,13 @@ public sealed class Session : IDisposable
             Hint?.Invoke($"{ServerText.CleanName(server)}: {PingText(server)}", PingTone(server.PingMs));
     }
 
-    private async Task<ProxyServer?> FindFastest()
+    private async Task<ProxyServer?> FindFastest(ProxyServer auto)
     {
-        var servers = Autos.Members();
+        var servers = Autos.Members(auto);
         await PingServers(servers);
-        return servers.Where(s => s.PingMs >= 0).OrderBy(s => s.PingMs).FirstOrDefault();
+        var best = servers.Where(s => s.PingMs >= 0).OrderBy(s => s.PingMs).FirstOrDefault();
+        auto.PingMs = best?.PingMs ?? -1;
+        return best;
     }
 
     private async Task PingServers(List<ProxyServer> servers)
@@ -794,7 +796,8 @@ public sealed class Session : IDisposable
         }
 
         var hero = HeroServer;
-        var shown = hero != null && (servers.Contains(hero) || (AutoServers.IsAuto(hero) && servers.Count > 0));
+        var shown = hero != null && (servers.Contains(hero)
+            || (AutoServers.IsAuto(hero) && Autos.Members(hero).Any(servers.Contains)));
         if (shown)
             SetHeroBusy(true);
         foreach (var server in servers)
