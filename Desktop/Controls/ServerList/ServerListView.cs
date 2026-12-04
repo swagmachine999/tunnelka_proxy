@@ -96,15 +96,13 @@ public sealed class ServerListView : UserControl
             header.ShowKeyRequested += row => ShowKeyRequested?.Invoke(row.Info);
             header.DeleteRequested += async row => await ConfirmDelete(row.Info);
             Add(new Item(header, null, header));
-            if (subscriptionServers.Count > 0)
+            if (AutoServers.ShouldShowFor(subscriptionServers))
                 AddServer(_session.Autos.For(url));
             foreach (var server in subscriptionServers)
                 AddServer(server);
         }
 
         var loose = data.Servers.Where(s => s.SubscriptionUrl == null || !subscriptions.IsKnown(s.SubscriptionUrl)).ToList();
-        if (loose.Count > 1)
-            AddServer(_session.Autos.For(null));
         foreach (var server in loose)
             AddServer(server);
 
@@ -132,8 +130,26 @@ public sealed class ServerListView : UserControl
             _session.Select(r.Server);
             _ = _session.Connect();
         };
+        row.JsonRequested += async r => await ShowJson(r.Server);
         row.DeleteRequested += r => _session.Delete(r.Server);
         Add(new Item(row, row, null));
+    }
+
+    private async Task ShowJson(ProxyServer server)
+    {
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        try
+        {
+            await XrayJsonDialog.Show(owner, server, XrayJsonExport.Build(server));
+        }
+        catch (NotSupportedException ex)
+        {
+            await MessageDialog.Show(owner, ex.Message);
+        }
+        catch (Exception)
+        {
+            await MessageDialog.Show(owner, L.T("Не удалось создать Xray JSON для этой локации"));
+        }
     }
 
     private async Task ConfirmDelete(SubscriptionInfo info)

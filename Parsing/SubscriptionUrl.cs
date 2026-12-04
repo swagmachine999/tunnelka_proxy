@@ -4,6 +4,16 @@ public static class SubscriptionUrl
 {
     private const string JsonSuffix = "/json";
 
+    public static string JsonVariant(string url)
+    {
+        var tail = url.IndexOfAny(new[] { '?', '#' });
+        var path = tail < 0 ? url : url[..tail];
+        var rest = tail < 0 ? "" : url[tail..];
+        path = path.TrimEnd('/');
+        return path.EndsWith(JsonSuffix, StringComparison.OrdinalIgnoreCase)
+            ? path + rest : path + JsonSuffix + rest;
+    }
+
     public static string Normalize(string url)
     {
         url = url.Trim();

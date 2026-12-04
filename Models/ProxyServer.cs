@@ -21,22 +21,33 @@ public class ProxyServer
     public string Path { get; set; } = "";
     public string Host { get; set; } = "";
     public string ServiceName { get; set; } = "";
+    public string GrpcAuthority { get; set; } = "";
+    public string XhttpExtra { get; set; } = "";
     public string Mode { get; set; } = "";
     public string HeaderType { get; set; } = "";
     public string Alpn { get; set; } = "";
+    public string VerifyPeerCertByName { get; set; } = "";
+    public string PinnedPeerCertSha256 { get; set; } = "";
     public bool AllowInsecure { get; set; }
     public string Password { get; set; } = "";
     public string Obfs { get; set; } = "";
     public string ObfsPassword { get; set; } = "";
+    public string Plugin { get; set; } = "";
+    public string PluginOptions { get; set; } = "";
     public string Congestion { get; set; } = "";
     public string UdpRelayMode { get; set; } = "";
     public string FinalMask { get; set; } = "";
     public string Link { get; set; } = "";
     public string Description { get; set; } = "";
+    public string ProviderOutboundsJson { get; set; } = "";
+    public string ProviderBalancedJson { get; set; } = "";
     public string? SubscriptionUrl { get; set; }
 
     [JsonIgnore]
     public int? PingMs { get; set; }
+
+    [JsonIgnore]
+    public string PingError { get; set; } = "";
 
     public bool IsSameAs(ProxyServer other) =>
         Protocol == other.Protocol && Address == other.Address && Port == other.Port
@@ -45,9 +56,13 @@ public class ProxyServer
         && Network == other.Network && Security == other.Security && Sni == other.Sni
         && Fingerprint == other.Fingerprint && PublicKey == other.PublicKey && ShortId == other.ShortId
         && SpiderX == other.SpiderX && Path == other.Path && Host == other.Host
-        && ServiceName == other.ServiceName && Mode == other.Mode && HeaderType == other.HeaderType
+        && ServiceName == other.ServiceName && GrpcAuthority == other.GrpcAuthority
+        && XhttpExtra == other.XhttpExtra && Mode == other.Mode && HeaderType == other.HeaderType
         && Alpn == other.Alpn && AllowInsecure == other.AllowInsecure
+        && VerifyPeerCertByName == other.VerifyPeerCertByName
+        && PinnedPeerCertSha256 == other.PinnedPeerCertSha256
         && Obfs == other.Obfs && ObfsPassword == other.ObfsPassword
+        && Plugin == other.Plugin && PluginOptions == other.PluginOptions
         && Congestion == other.Congestion && UdpRelayMode == other.UdpRelayMode
         && FinalMask == other.FinalMask;
 }

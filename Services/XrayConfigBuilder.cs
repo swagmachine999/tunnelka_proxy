@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Tunnelka.Models;
 
 namespace Tunnelka.Services;
@@ -50,8 +51,7 @@ public static class XrayConfigBuilder
         IReadOnlyList<(ProxyServer Server, int SocksPort, int RelayPort)>? splitServers = null,
         int? primarySocksPort = null, int? httpPort = null, int? metricsPort = null, int? primaryRelayPort = null)
     {
-        var proxyOutbound = Outbound(server, "proxy", primaryRelayPort ?? RelayPort, true);
-        BindOutbound(proxyOutbound, physicalInterface);
+        var proxyPath = ProviderOutbounds.BuildPath(server, "proxy", primaryRelayPort ?? RelayPort, physicalInterface, true);
         var routingRules = new JsonArray
         {
             new JsonObject
@@ -63,10 +63,12 @@ public static class XrayConfigBuilder
         };
 
         foreach (var rule in routing.ActiveRules)
-            routingRules.Add(RuleNode(rule, routing));
+            routingRules.Add(RuleNode(rule, routing, proxyPath));
 
         if (routing.Final == RoutingRule.Direct)
             routingRules.Add(new JsonObject { ["type"] = "field", ["network"] = "tcp,udp", ["outboundTag"] = "direct" });
+        else if (proxyPath.Balanced)
+            routingRules.Add(new JsonObject { ["type"] = "field", ["network"] = "tcp,udp", ["balancerTag"] = proxyPath.RouteTag });
 
         var config = new JsonObject
         {
@@ -86,12 +88,7 @@ public static class XrayConfigBuilder
                 Inbound("socks-in", "socks", primarySocksPort ?? SocksPort, SocksSettings()),
                 Inbound("http-in", "http", httpPort ?? HttpPort, protectHttp ? HttpSettings() : new JsonObject())
             },
-            ["outbounds"] = new JsonArray
-            {
-                proxyOutbound,
-                new JsonObject { ["tag"] = "direct", ["protocol"] = "freedom" },
-                new JsonObject { ["tag"] = "block", ["protocol"] = "blackhole" }
-            },
+            ["outbounds"] = new JsonArray(),
             ["routing"] = new JsonObject
             {
                 ["domainStrategy"] = "AsIs",
@@ -99,24 +96,30 @@ public static class XrayConfigBuilder
             }
         };
 
+        ProviderOutbounds.Attach(config, proxyPath);
+        config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "direct", ["protocol"] = "freedom" });
+        config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "block", ["protocol"] = "blackhole" });
+
         if (splitServers != null)
         {
             for (var i = 0; i < splitServers.Count; i++)
             {
                 var (splitServer, socksPort, relayPort) = splitServers[i];
                 var tag = "split-" + i;
-                var outbound = Outbound(splitServer, tag, relayPort, true);
-                BindOutbound(outbound, physicalInterface);
+                var splitPath = ProviderOutbounds.BuildPath(splitServer, tag, relayPort, physicalInterface, true);
                 config["inbounds"]!.AsArray().Add(Inbound(tag + "-in", "socks", socksPort, SocksSettings()));
-                config["outbounds"]!.AsArray().Add(outbound);
+                ProviderOutbounds.Attach(config, splitPath);
                 routingRules.Insert(i, new JsonObject
                 {
-                    ["type"] = "field", ["inboundTag"] = new JsonArray(tag + "-in"), ["outboundTag"] = tag
+                    ["type"] = "field", ["inboundTag"] = new JsonArray(tag + "-in"),
+                    [splitPath.Balanced ? "balancerTag" : "outboundTag"] = splitPath.RouteTag
                 });
             }
         }
 
-        return config.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        AttachServerDns(config);
+
+        return config.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
     }
 
     public static void BindOutbound(JsonObject outbound, string? physicalInterface)
@@ -137,9 +140,66 @@ public static class XrayConfigBuilder
         sockopt["interface"] = physicalInterface;
     }
 
-    private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing)
+    public static void AttachServerDns(JsonObject config)
     {
-        var node = new JsonObject { ["type"] = "field", ["outboundTag"] = routing.ActionFor(rule) == RoutingRule.Proxy ? "proxy" : "direct" };
+        var strategies = config["outbounds"]?.AsArray()
+            .Select(outbound => outbound?["streamSettings"]?["sockopt"]?["domainStrategy"]?.ToString())
+            .Where(strategy => strategy is "UseIP" or "UseIPv4" or "UseIPv6")
+            .ToList();
+        if (strategies is not { Count: > 0 })
+            return;
+
+        config["dns"] = new JsonObject
+        {
+            ["servers"] = new JsonArray("https+local://1.1.1.1/dns-query", "https+local://8.8.8.8/dns-query", "localhost"),
+            ["queryStrategy"] = strategies.All(strategy => strategy == "UseIPv4") ? "UseIPv4" : "UseIP"
+        };
+    }
+
+    public static void EnsureServerDnsStrategy(JsonObject outbound)
+    {
+        var protocol = outbound["protocol"]?.ToString();
+        var settings = outbound["settings"] as JsonObject;
+        var address = protocol switch
+        {
+            "hysteria" => settings?["address"]?.ToString(),
+            "vless" or "vmess" => (settings?["vnext"] as JsonArray)?.FirstOrDefault()?["address"]?.ToString(),
+            "trojan" or "shadowsocks" => (settings?["servers"] as JsonArray)?.FirstOrDefault()?["address"]?.ToString(),
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(address) || IPAddress.TryParse(address, out _))
+            return;
+
+        if (outbound["streamSettings"] is not JsonObject stream)
+        {
+            stream = new JsonObject();
+            outbound["streamSettings"] = stream;
+        }
+        if (stream["sockopt"] is not JsonObject sockopt)
+        {
+            sockopt = new JsonObject();
+            stream["sockopt"] = sockopt;
+        }
+        if (sockopt["dialerProxy"]?.ToString() is { Length: > 0 })
+            return;
+        if (sockopt["domainStrategy"] is null)
+            sockopt["domainStrategy"] = protocol == "hysteria" ? "UseIPv4" : "UseIP";
+        if (protocol != "hysteria" && sockopt["domainStrategy"]?.ToString() == "UseIP"
+            && sockopt["happyEyeballs"] is null)
+            sockopt["happyEyeballs"] = new JsonObject
+            {
+                ["tryDelayMs"] = 250,
+                ["prioritizeIPv6"] = false,
+                ["interleave"] = 1,
+                ["maxConcurrentTry"] = 4
+            };
+    }
+
+    private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing, ProviderOutbounds.Path proxyPath)
+    {
+        var node = new JsonObject { ["type"] = "field" };
+        node[routing.ActionFor(rule) == RoutingRule.Proxy && proxyPath.Balanced ? "balancerTag" : "outboundTag"] =
+            routing.ActionFor(rule) == RoutingRule.Proxy ? proxyPath.RouteTag : "direct";
         if (rule.IsProcess)
             node["process"] = new JsonArray(JsonValue.Create(rule.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? rule.Target[..^4] : rule.Target));
         else if (RoutingValues.IsIp(rule.Value))
@@ -300,11 +360,16 @@ public static class XrayConfigBuilder
                 stream["httpupgradeSettings"] = new JsonObject { ["path"] = Or(s.Path, "/"), ["host"] = s.Host };
                 break;
             case "xhttp":
-                stream["xhttpSettings"] = new JsonObject { ["path"] = Or(s.Path, "/"), ["host"] = s.Host, ["mode"] = Or(s.Mode, "auto") };
+                var xhttp = new JsonObject { ["path"] = Or(s.Path, "/"), ["host"] = s.Host, ["mode"] = Or(s.Mode, "auto") };
+                if (!string.IsNullOrWhiteSpace(s.XhttpExtra) && s.XhttpExtra != "null")
+                    xhttp["extra"] = JsonNode.Parse(s.XhttpExtra) as JsonObject
+                        ?? throw new FormatException("Invalid XHTTP extra");
+                stream["xhttpSettings"] = xhttp;
                 break;
             case "grpc":
                 stream["grpcSettings"] = new JsonObject
                 {
+                    ["authority"] = s.GrpcAuthority,
                     ["serviceName"] = s.ServiceName,
                     ["multiMode"] = s.Mode == "multi",
                     ["idle_timeout"] = 30,
@@ -330,20 +395,40 @@ public static class XrayConfigBuilder
 
         if (!string.IsNullOrWhiteSpace(s.FinalMask))
             stream["finalmask"] = JsonNode.Parse(s.FinalMask) ?? throw new FormatException("Empty finalmask");
+        else if (s.Protocol == "hysteria2" && s.Obfs.Length > 0)
+        {
+            if (!s.Obfs.Equals("salamander", StringComparison.OrdinalIgnoreCase) || s.ObfsPassword.Length == 0)
+                throw new FormatException("Unsupported Hysteria2 obfuscation");
+            stream["finalmask"] = new JsonObject
+            {
+                ["udp"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "salamander",
+                    ["settings"] = new JsonObject { ["password"] = s.ObfsPassword }
+                })
+            };
+        }
 
-        stream["sockopt"] = new JsonObject { ["tcpKeepAliveIdle"] = 30, ["tcpKeepAliveInterval"] = 15 };
+        if (network != "hysteria")
+            stream["sockopt"] = new JsonObject { ["tcpKeepAliveIdle"] = 30, ["tcpKeepAliveInterval"] = 15 };
+        else if (!IPAddress.TryParse(s.Address, out _))
+            stream["sockopt"] = new JsonObject { ["domainStrategy"] = "UseIPv4" };
 
         if (s.Security == "tls")
         {
             var tls = new JsonObject
             {
-                ["serverName"] = Or(s.Sni, Or(s.Host, s.Address)),
+                ["serverName"] = Or(s.Sni, s.Address),
                 ["fingerprint"] = Or(s.Fingerprint, "chrome")
             };
             if (s.AllowInsecure)
                 tls["allowInsecure"] = true;
             if (s.Alpn.Length > 0 || s.Protocol == "hysteria2")
                 tls["alpn"] = new JsonArray(Or(s.Alpn, "h3").Split(',').Select(a => (JsonNode)a.Trim()).ToArray());
+            if (s.VerifyPeerCertByName.Length > 0)
+                tls["verifyPeerCertByName"] = s.VerifyPeerCertByName;
+            if (s.PinnedPeerCertSha256.Length > 0)
+                tls["pinnedPeerCertSha256"] = s.PinnedPeerCertSha256;
             stream["tlsSettings"] = tls;
         }
         else if (s.Security == "reality")

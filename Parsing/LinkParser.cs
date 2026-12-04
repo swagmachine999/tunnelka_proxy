@@ -145,9 +145,13 @@ public static class LinkParser
             Path = Get("path"),
             Host = Get("host"),
             ServiceName = Get("serviceName"),
+            GrpcAuthority = Get("authority", Get("host")),
+            XhttpExtra = Get("extra"),
             Mode = Get("mode"),
             HeaderType = Get("headerType"),
             Alpn = Get("alpn"),
+            VerifyPeerCertByName = Get("vcn"),
+            PinnedPeerCertSha256 = Get("pcs"),
             FinalMask = Get("fm"),
             AllowInsecure = Get("allowInsecure") is "1" or "true"
         };
@@ -222,6 +226,14 @@ public static class LinkParser
 
     private static ProxyServer ParseVmess(string link)
     {
+        if (link.IndexOf('@', "vmess://".Length) >= 0)
+        {
+            var server = ParseUriBased(link, "vmess");
+            server.Method = HttpUtility.ParseQueryString(new Uri(link).Query)["encryption"] is { Length: > 0 } method
+                ? method : "auto";
+            return server;
+        }
+
         var json = Base64Helper.Decode(link["vmess://".Length..]);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -248,6 +260,8 @@ public static class LinkParser
             Host = Get("host"),
             Path = Get("path"),
             ServiceName = network == "grpc" ? Get("path") : "",
+            GrpcAuthority = network == "grpc" ? Get("host") : "",
+            XhttpExtra = Get("extra"),
             Security = Get("tls") == "tls" ? "tls" : "none",
             Sni = Get("sni"),
             Alpn = Get("alpn"),
@@ -268,8 +282,18 @@ public static class LinkParser
         }
 
         var queryIndex = body.IndexOf('?');
+        var plugin = "";
+        var pluginOptions = "";
         if (queryIndex >= 0)
+        {
+            var specification = HttpUtility.ParseQueryString(body[(queryIndex + 1)..])["plugin"] ?? "";
+            var separator = specification.IndexOf(';');
+            plugin = separator < 0 ? specification : specification[..separator];
+            pluginOptions = separator < 0 ? "" : specification[(separator + 1)..];
+            if (plugin.Length > 0 && plugin is not ("obfs-local" or "v2ray-plugin"))
+                throw new FormatException(L.F("Плагин {0} не поддерживается", plugin));
             body = body[..queryIndex];
+        }
 
         body = body.TrimEnd('/');
 
@@ -302,7 +326,9 @@ public static class LinkParser
             Method = userInfo[..colon],
             Secret = userInfo[(colon + 1)..],
             Address = hostPort[..portColon].Trim('[', ']'),
-            Port = int.Parse(hostPort[(portColon + 1)..])
+            Port = int.Parse(hostPort[(portColon + 1)..]),
+            Plugin = plugin,
+            PluginOptions = pluginOptions
         };
     }
 }

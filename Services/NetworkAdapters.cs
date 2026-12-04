@@ -28,11 +28,21 @@ public static class NetworkAdapters
         }
     }
 
-    public static string? OtherTunnel() =>
-        Active()
-            .Where(n => IsTunnel(n) && !HasAddress(n, TunConfigBuilder.Address))
-            .Select(n => n.Name)
-            .FirstOrDefault();
+    public static string? OtherTunnel()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .Where(n => IsTunnel(n) && !HasAddress(n, TunConfigBuilder.Address))
+                .Select(n => n.Name)
+                .FirstOrDefault();
+        }
+        catch (NetworkInformationException)
+        {
+            return null;
+        }
+    }
 
     public static bool HasAddress(NetworkInterface adapter, string address) =>
         adapter.GetIPProperties().UnicastAddresses.Any(a => a.Address.ToString() == address);

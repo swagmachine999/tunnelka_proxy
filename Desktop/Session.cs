@@ -51,9 +51,9 @@ public sealed class Session : IDisposable
         Connection = new ConnectionService(Log);
         KillSwitch = new KillSwitch(Log);
         Subscriptions = new SubscriptionService(_settings, Log, () => Connection.IsRunning ? XrayConfigBuilder.HttpPort : null);
-        Autos = new AutoServers(_settings, Subscriptions);
+        Autos = new AutoServers(Data.Servers);
         History = new TrafficHistory(_settings);
-        _pinger = new PingService();
+        _pinger = new PingService(Log);
         _tracker = new TrafficTracker(_settings);
         Selected = Autos.Restore(Data.LastServerLink)
             ?? Data.Servers.FirstOrDefault(s => s.Link == Data.LastServerLink)
@@ -229,8 +229,15 @@ public sealed class Session : IDisposable
 
     private async Task ConnectTo(ProxyServer? server, bool live = false)
     {
+        Connecting = true;
+        StateChanged?.Invoke();
         if (AutoServers.IsAuto(server))
         {
+            if (Data.Tun && !live && !Connection.CanStartTun)
+            {
+                RestartAsAdministrator("--connect");
+                return;
+            }
             Hint?.Invoke(L.T("Ищу самый быстрый сервер…"), Tone.Muted);
             server = await FindFastest(server!);
             if (server == null)
@@ -244,8 +251,6 @@ public sealed class Session : IDisposable
         if (server == null)
             return;
 
-        Connecting = true;
-        StateChanged?.Invoke();
         var outcome = live ? await StartLive(server) : await Start(server) ? StartOutcome.Connected : StartOutcome.Failed;
         if (outcome != StartOutcome.Connected)
         {
@@ -747,9 +752,11 @@ public sealed class Session : IDisposable
 
         if (AutoServers.IsAuto(server))
         {
-            await FindFastest(server);
+            var best = await FindFastest(server);
             CardsChanged?.Invoke();
             StateChanged?.Invoke();
+            if (best != null)
+                Hint?.Invoke($"{ServerText.CleanName(best)}: {PingText(best)}", PingTone(best.PingMs));
             return;
         }
 
@@ -778,7 +785,10 @@ public sealed class Session : IDisposable
             if (Dialogs == null || !await Dialogs.AskCoreDownload(missing))
             {
                 foreach (var server in servers)
+                {
                     server.PingMs = -1;
+                    server.PingError = "Не найдены файлы VPN";
+                }
                 CardsChanged?.Invoke();
                 Hint?.Invoke(L.T("Для проверки пинга нужны файлы VPN"), Tone.Mid);
                 return;
@@ -786,7 +796,8 @@ public sealed class Session : IDisposable
         }
 
         var hero = HeroServer;
-        var shown = hero != null && (servers.Contains(hero) || (AutoServers.IsAuto(hero) && Autos.Members(hero).Any(servers.Contains)));
+        var shown = hero != null && (servers.Contains(hero)
+            || (AutoServers.IsAuto(hero) && Autos.Members(hero).Any(servers.Contains)));
         if (shown)
             SetHeroBusy(true);
         foreach (var server in servers)
@@ -816,7 +827,7 @@ public sealed class Session : IDisposable
     public static string PingText(ProxyServer server) => server.PingMs switch
     {
         null => "",
-        < 0 => L.T("Сервер не ответил"),
+        < 0 => L.T(server.PingError.Length > 0 ? server.PingError : "Сервер не ответил"),
         var ms => L.F("Пинг {0} мс", ms)
     };
 
@@ -829,7 +840,7 @@ public sealed class Session : IDisposable
         _ => Tone.Bad
     };
 
-    public (string Host, int Port)? LossTarget() => Active is { } s ? (s.Address, s.Port) : null;
+    public (string Host, int Port)? LossTarget() => Active is { Protocol: not "provider-auto" } s ? (s.Address, s.Port) : null;
 
     public void RestartSpeedAveraging() => _tracker.RestartAveraging();
 

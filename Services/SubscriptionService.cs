@@ -66,12 +66,27 @@ public sealed class SubscriptionService
                 throw new InvalidDataException(L.T("В ответе нет серверов"));
 
             var fresh = result.Servers.ToList();
+            if (!result.ProviderFeedAvailable)
+            {
+                foreach (var server in fresh)
+                {
+                    var previous = _settings.Data.Servers.FirstOrDefault(old => old.SubscriptionUrl == url && old.IsSameAs(server));
+                    if (previous != null)
+                    {
+                        server.ProviderOutboundsJson = previous.ProviderOutboundsJson;
+                        server.ProviderBalancedJson = previous.ProviderBalancedJson;
+                    }
+                }
+            }
             if (keep != null && keep.SubscriptionUrl == url)
             {
                 var same = fresh.FindIndex(s => s.IsSameAs(keep));
                 if (same >= 0)
                 {
                     keep.Name = fresh[same].Name;
+                    keep.Description = fresh[same].Description;
+                    keep.ProviderOutboundsJson = fresh[same].ProviderOutboundsJson;
+                    keep.ProviderBalancedJson = fresh[same].ProviderBalancedJson;
                     fresh[same] = keep;
                 }
             }

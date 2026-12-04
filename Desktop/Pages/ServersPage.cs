@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Tunnelka.Services;
 
 namespace Tunnelka.Desktop;
 
@@ -13,6 +14,8 @@ public sealed class ServersPage : UserControl
     private readonly Session _session;
     private readonly TextBlock _title;
     private readonly ServerSearchBox _search;
+    private readonly Button _auto;
+    private readonly TextBlock _autoLabel;
     private readonly ServerIcon _pingAll;
     private readonly Button _scan;
     private readonly Button _share;
@@ -30,15 +33,47 @@ public sealed class ServersPage : UserControl
         _search = new ServerSearchBox();
         _search.QueryChanged += () => _list!.Filter(_search.Query);
 
+        _auto = new Button
+        {
+            Width = 88,
+            Height = 44,
+            Padding = new Thickness(0),
+            FontSize = 15 * 1.1,
+            FontWeight = FontWeight.SemiBold,
+            FontFamily = new FontFamily("Segoe UI"),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        var autoContent = new Grid();
+        autoContent.Children.Add(new TextBlock
+        {
+            Text = "⚡",
+            Margin = new Thickness(8, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        _autoLabel = new TextBlock
+        {
+            Text = L.T("Авто"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        autoContent.Children.Add(_autoLabel);
+        _auto.Content = autoContent;
+        _auto.Classes.Add("auto-action");
+        _auto.Click += (_, _) => _session.Select(_session.Autos.For());
+
         _pingAll = new ServerIcon(ServerIconKind.Gauge, 44, 44);
         ToolTip.SetTip(_pingAll, L.T("Проверить пинг всех серверов"));
         _pingAll.Clicked += () => _ = _session.PingAll();
 
-        var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto"), Height = 44 };
+        var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,4,Auto"), Height = 44 };
         Grid.SetColumn(_search, 0);
         _search.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(_pingAll, 2);
+        Grid.SetColumn(_auto, 2);
+        Grid.SetColumn(_pingAll, 4);
         searchRow.Children.Add(_search);
+        searchRow.Children.Add(_auto);
         searchRow.Children.Add(_pingAll);
 
         _scan = ActionButton(L.T("Сканировать QR"));
@@ -85,6 +120,7 @@ public sealed class ServersPage : UserControl
         Content = root;
 
         _list.Rebuild();
+        UpdateAuto();
     }
 
     public event Action? ManualRequested;
@@ -93,6 +129,8 @@ public sealed class ServersPage : UserControl
     {
         _title.Text = L.T("Серверы");
         _search.Localize();
+        _autoLabel.Text = L.T("Авто");
+        ToolTip.SetTip(_auto, L.T("Выбрать самую быструю локацию из всех подписок"));
         ToolTip.SetTip(_pingAll, L.T("Проверить пинг всех серверов"));
         _scan.Content = L.T("Сканировать QR");
         _share.Content = L.T("Поделиться ключом");
@@ -106,6 +144,7 @@ public sealed class ServersPage : UserControl
         _session.CardsChanged += OnCardsChanged;
         _session.StateChanged += OnCardsChanged;
         _list.Rebuild();
+        UpdateAuto();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -116,12 +155,24 @@ public sealed class ServersPage : UserControl
         _session.StateChanged -= OnCardsChanged;
     }
 
-    private void OnServersChanged() => _list.Rebuild();
+    private void OnServersChanged()
+    {
+        _list.Rebuild();
+        UpdateAuto();
+    }
 
     private void OnCardsChanged()
     {
         _pingAll.Status = _session.PingStatusOf("");
         _list.UpdateCards();
+        UpdateAuto();
+    }
+
+    private void UpdateAuto()
+    {
+        _auto.IsVisible = _session.Data.Servers.Count > 0;
+        _auto.IsEnabled = !_session.Busy;
+        _auto.Classes.Set("auto-selected", _session.Selected is { SubscriptionUrl: null } selected && AutoServers.IsAuto(selected));
     }
 
     private static Button ActionButton(string text)

@@ -59,20 +59,46 @@ public static class SubscriptionLoader
         foreach (var server in servers)
             server.SubscriptionUrl = url;
 
-        if (servers.Count > 0 && servers.All(s => s.Description.Length == 0))
-            DescriptionFeed.Apply(servers, await LoadDescriptions(url, proxyPort, sendHwid));
+        DescriptionFeed.Apply(servers, text);
+        ProviderOutboundFeed.Apply(servers, text);
+        var providerJson = await LoadProviderJson(url, proxyPort, sendHwid);
+        if (!servers.Any(server => ProviderOutboundFeed.IsAutoName(server.Name))
+            && ProviderOutboundFeed.ReadAuto(providerJson, url) is { } providedAuto)
+            servers.Insert(0, providedAuto);
+        DescriptionFeed.Apply(servers, providerJson);
+        var providerFeedAvailable = ProviderOutboundFeed.Apply(servers, providerJson);
+        if (servers.Any(server => server.Protocol != "provider-auto" && server.Description.Length == 0))
+            DescriptionFeed.Apply(servers, await LoadLegacyDescriptions(url, proxyPort, sendHwid));
 
-        return new SubscriptionResult(servers, info);
+        return new SubscriptionResult(servers, info, providerFeedAvailable);
     }
 
-    private static async Task<string> LoadDescriptions(string url, int? proxyPort, bool sendHwid)
+    private static async Task<string> LoadLegacyDescriptions(string url, int? proxyPort, bool sendHwid)
     {
         try
         {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             DeviceInfo.Apply(request.Headers, sendHwid);
-            using var response = await Client(proxyPort).SendAsync(request);
-            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : "";
+            request.Headers.UserAgent.ParseAdd("Happ/2.0");
+            using var response = await Client(proxyPort).SendAsync(request, budget.Token);
+            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(budget.Token) : "";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return "";
+        }
+    }
+
+    private static async Task<string> LoadProviderJson(string url, int? proxyPort, bool sendHwid)
+    {
+        try
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            using var request = new HttpRequestMessage(HttpMethod.Get, SubscriptionUrl.JsonVariant(url));
+            DeviceInfo.Apply(request.Headers, sendHwid);
+            using var response = await Client(proxyPort).SendAsync(request, budget.Token);
+            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(budget.Token) : "";
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
