@@ -141,33 +141,30 @@ Check(ServerWatchdog.CanWatch(watched)
     && ServerWatchdog.CanWatch(new ProxyServer { Protocol = "hysteria2", Address = "vpn.example.com" })
     && ServerWatchdog.CanWatch(new ProxyServer { Protocol = "tuic", Address = "vpn.example.com" })
     && !ServerWatchdog.CanWatch(new ProxyServer()), "watchdog checks all valid server protocols");
-var udpServer = new ProxyServer { Protocol = "hysteria2", Address = "vpn.example.com", Port = 443, Secret = "test-password", Sni = "example.com", Obfs = "salamander", ObfsPassword = "test-obfs" };
+var tuicServer = new ProxyServer { Protocol = "tuic", Address = "vpn.example.com", Port = 443, Secret = "test-id", Password = "test-password", Sni = "example.com" };
 var fm = "{\"udp\":[{\"type\":\"salamander\",\"settings\":{\"password\":\"test-obfs\"}}],\"quicParams\":{\"congestion\":\"bbr\"}}";
 var hyLink = "hysteria2://test-password@vpn.example.com:443?obfs=salamander&obfs-password=test-obfs&sni=example.com&fm=" + Uri.EscapeDataString(fm) + "#Lithuania";
 var masked = LinkParser.Parse(hyLink);
-Check(masked.FinalMask == fm && SingBoxRelay.Needs(masked), "compatible Hysteria2 finalmask keeps the sing-box relay");
+Check(masked.FinalMask == fm && !SingBoxRelay.Needs(masked), "Hysteria2 uses native Xray with its finalmask");
 var oldData = new Tunnelka.Storage.AppData();
 oldData.Servers.Add(new ProxyServer { Protocol = "hysteria2", Link = hyLink });
 Tunnelka.Storage.StoredServerMigration.Apply(oldData);
 Check(oldData.Servers[0].FinalMask == fm, "stored servers recover finalmask without a subscription refresh");
-var relayHy = JsonNode.Parse(XrayConfigBuilder.Build(masked, new RoutingSettings(), true, "Ethernet"))!["outbounds"]![0]!;
-Check(relayHy["protocol"]!.ToString() == "socks", "compatible Hysteria2 stays on the existing sing-box path");
-var extendedMask = LinkParser.Parse(hyLink.Replace(Uri.EscapeDataString(fm), Uri.EscapeDataString(fm.Replace("\"bbr\"", "\"custom\""))));
-Check(!SingBoxRelay.Needs(extendedMask), "unknown Hysteria2 finalmask settings use native Xray");
-var nativeHy = JsonNode.Parse(XrayConfigBuilder.Build(extendedMask, new RoutingSettings(), true, "Ethernet"))!["outbounds"]![0]!;
+var nativeHy = JsonNode.Parse(XrayConfigBuilder.Build(masked, new RoutingSettings(), true, "Ethernet"))!["outbounds"]![0]!;
 Check(nativeHy["protocol"]!.ToString() == "hysteria" && nativeHy["streamSettings"]!["network"]!.ToString() == "hysteria"
-    && nativeHy["streamSettings"]!["finalmask"]!["udp"]![0]!["settings"]!["password"]!.ToString() == "test-obfs", "Xray receives finalmask settings that sing-box cannot represent");
-var pinnedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (udpServer, 10809) }, physicalInterface: "Ethernet"))!;
+    && nativeHy["streamSettings"]!["finalmask"]!["udp"]![0]!["settings"]!["password"]!.ToString() == "test-obfs"
+    && nativeHy["streamSettings"]!["sockopt"]!["tcpKeepAliveIdle"] == null, "Xray receives Hysteria2 mask without TCP socket tuning");
+var pinnedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) }, physicalInterface: "Ethernet"))!;
 Check(pinnedRelay["route"]!["default_interface"]!.ToString() == "Ethernet"
     && pinnedRelay["route"]!["auto_detect_interface"] == null
-    && pinnedRelay["outbounds"]![0]!["obfs"]!["type"]!.ToString() == "salamander", "Hysteria2 relay uses the physical adapter and keeps obfuscation");
-var fallbackRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (udpServer, 10809) }))!;
+    && pinnedRelay["outbounds"]![0]!["uuid"]!.ToString() == "test-id", "TUIC relay uses the physical adapter and retains credentials");
+var fallbackRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) }))!;
 Check(fallbackRelay["route"]!["auto_detect_interface"]!.GetValue<bool>(), "relay detects the adapter when no physical interface was found");
-var resolvedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (udpServer, 10809) },
+var resolvedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) },
     resolvedAddress: _ => "203.0.113.10"))!;
 Check(resolvedRelay["outbounds"]![0]!["server"]!.ToString() == "203.0.113.10"
     && resolvedRelay["outbounds"]![0]!["tls"]!["server_name"]!.ToString() == "example.com"
-    && udpServer.Address == "vpn.example.com", "relay pins the resolved address without changing TLS identity or the saved server");
+    && tuicServer.Address == "vpn.example.com", "relay pins the resolved address without changing TLS identity or the saved server");
 Check(CoreManifest.All.All(p => !p.Executable.Contains("sing", StringComparison.OrdinalIgnoreCase) && !p.Executable.Contains("xray", StringComparison.OrdinalIgnoreCase)), "core files carry neutral names");
 Check(XrayRunner.XrayPath.EndsWith(CoreFiles.Proxy) && XrayRunner.SingBoxPath.EndsWith(CoreFiles.Tun), "runner looks for the renamed cores");
 Check(await ServerWatchdog.TunnelProbe(() => null, () => "http://127.0.0.1/")("h", 1, CancellationToken.None), "tunnel probe stays quiet when nothing is running");
@@ -376,7 +373,7 @@ Check(pinnedXray["outbounds"]![0]!["streamSettings"]!["sockopt"]!["interface"]!.
 var ssOutbound = XrayConfigBuilder.Outbound(new ProxyServer { Protocol = "ss", Address = "vpn.example.com", Port = 443, Method = "aes-256-gcm", Secret = "test" }, "proxy", 10810);
 XrayConfigBuilder.BindOutbound(ssOutbound, "Ethernet");
 Check(ssOutbound["streamSettings"]!["sockopt"]!["interface"]!.ToString() == "Ethernet", "Shadowsocks outbound can use the physical adapter");
-var localRelayOutbound = XrayConfigBuilder.Outbound(udpServer, "proxy", 10810);
+var localRelayOutbound = XrayConfigBuilder.Outbound(tuicServer, "proxy", 10810);
 XrayConfigBuilder.BindOutbound(localRelayOutbound, "Ethernet");
 Check(localRelayOutbound["streamSettings"] == null, "local relay traffic stays on loopback");
 var listedRouting = new RoutingSettings { ListMode = RoutingMode.VpnForListed, Rules = { new RoutingRule { Value = "process:chrome.exe" }, new RoutingRule { Value = "domain:ya.ru" } } };

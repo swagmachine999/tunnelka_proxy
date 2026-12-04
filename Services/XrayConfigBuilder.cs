@@ -334,7 +334,8 @@ public static class XrayConfigBuilder
         if (!string.IsNullOrWhiteSpace(s.FinalMask))
             stream["finalmask"] = JsonNode.Parse(s.FinalMask) ?? throw new FormatException("Empty finalmask");
 
-        stream["sockopt"] = new JsonObject { ["tcpKeepAliveIdle"] = 30, ["tcpKeepAliveInterval"] = 15 };
+        if (network != "hysteria")
+            stream["sockopt"] = new JsonObject { ["tcpKeepAliveIdle"] = 30, ["tcpKeepAliveInterval"] = 15 };
 
         if (s.Security == "tls")
         {

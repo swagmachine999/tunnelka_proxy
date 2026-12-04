@@ -6,46 +6,7 @@ namespace Tunnelka.Services;
 
 public static class SingBoxRelay
 {
-    public static bool Needs(ProxyServer server) => server.Protocol == "tuic"
-        || (server.Protocol == "hysteria2" && CanRepresentFinalMask(server));
-
-    private static bool CanRepresentFinalMask(ProxyServer server)
-    {
-        if (string.IsNullOrWhiteSpace(server.FinalMask))
-            return true;
-
-        try
-        {
-            if (JsonNode.Parse(server.FinalMask) is not JsonObject mask
-                || mask.Any(part => part.Key is not ("udp" or "quicParams")))
-                return false;
-
-            if (mask["quicParams"] is { } quic
-                && (quic is not JsonObject parameters || parameters.Count != 1
-                    || parameters["congestion"]?.ToString() != "bbr"))
-                return false;
-
-            if (mask["udp"] is { } udp)
-            {
-                if (udp is not JsonArray entries || entries.Count != 1
-                    || server.Obfs != "salamander" || server.ObfsPassword.Length == 0)
-                    return false;
-
-                var expected = new JsonObject
-                {
-                    ["type"] = "salamander",
-                    ["settings"] = new JsonObject { ["password"] = server.ObfsPassword }
-                };
-                return JsonNode.DeepEquals(entries[0], expected);
-            }
-
-            return true;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
+    public static bool Needs(ProxyServer server) => server.Protocol == "tuic";
 
     public static string Build(IReadOnlyList<(ProxyServer Server, int Port)> relays, bool secure = false,
         string? physicalInterface = null, Func<ProxyServer, string?>? resolvedAddress = null)
@@ -86,8 +47,6 @@ public static class SingBoxRelay
             }
         };
 
-        // The relay is a separate sing-box process. Without an explicit underlay,
-        // its UDP connection can follow the TUN default route back into the tunnel.
         var route = config["route"]!.AsObject();
         if (physicalInterface != null)
             route["default_interface"] = physicalInterface;
@@ -101,27 +60,17 @@ public static class SingBoxRelay
     {
         var outbound = new JsonObject
         {
-            ["type"] = s.Protocol,
+            ["type"] = "tuic",
             ["tag"] = tag,
             ["server"] = resolvedAddress ?? s.Address,
             ["server_port"] = s.Port,
-            ["tls"] = Tls(s)
+            ["tls"] = Tls(s),
+            ["uuid"] = s.Secret,
+            ["password"] = s.Password,
+            ["congestion_control"] = s.Congestion.Length > 0 ? s.Congestion : "bbr"
         };
-
-        if (s.Protocol == "hysteria2")
-        {
-            outbound["password"] = s.Secret;
-            if (s.Obfs.Length > 0)
-                outbound["obfs"] = new JsonObject { ["type"] = s.Obfs, ["password"] = s.ObfsPassword };
-        }
-        else
-        {
-            outbound["uuid"] = s.Secret;
-            outbound["password"] = s.Password;
-            outbound["congestion_control"] = s.Congestion.Length > 0 ? s.Congestion : "bbr";
-            if (s.UdpRelayMode.Length > 0)
-                outbound["udp_relay_mode"] = s.UdpRelayMode;
-        }
+        if (s.UdpRelayMode.Length > 0)
+            outbound["udp_relay_mode"] = s.UdpRelayMode;
 
         return outbound;
     }

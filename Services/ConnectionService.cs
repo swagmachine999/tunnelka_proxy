@@ -418,9 +418,7 @@ public sealed class ConnectionService : IDisposable
 
         var physicalInterface = tun ? NetworkAdapters.Physical() : null;
         if (tun && physicalInterface == null)
-            _log.Write(L.T("Не найден основной сетевой адаптер для Hysteria2/TUIC; проверяем маршрут автоматически"));
-        // Resolve before TUN changes the system route and DNS. Otherwise the relay
-        // can spend several seconds resolving its own server through the new tunnel.
+            _log.Write(L.T("Не найден основной сетевой адаптер для TUIC; проверяем маршрут автоматически"));
         var address = resolveBeforeTun ? ResolveRelayAddress(server.Address) : null;
         _relay.Start(SingBoxRelay.Build(new[] { (server, XrayConfigBuilder.RelayPort) }, true,
             physicalInterface, _ => address));
