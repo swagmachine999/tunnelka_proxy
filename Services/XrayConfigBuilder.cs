@@ -152,6 +152,23 @@ public static class XrayConfigBuilder
         };
     }
 
+    public static void EnsureServerDnsStrategy(JsonObject outbound)
+    {
+        if (outbound["protocol"]?.ToString() != "hysteria"
+            || outbound["settings"]?["address"] is not JsonNode address
+            || IPAddress.TryParse(address.ToString(), out _)
+            || outbound["streamSettings"] is not JsonObject stream)
+            return;
+
+        if (stream["sockopt"] is not JsonObject sockopt)
+        {
+            sockopt = new JsonObject();
+            stream["sockopt"] = sockopt;
+        }
+        if (sockopt["domainStrategy"] is null)
+            sockopt["domainStrategy"] = "UseIPv4";
+    }
+
     private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing, ProviderOutbounds.Path proxyPath)
     {
         var node = new JsonObject { ["type"] = "field" };
@@ -347,6 +364,19 @@ public static class XrayConfigBuilder
 
         if (!string.IsNullOrWhiteSpace(s.FinalMask))
             stream["finalmask"] = JsonNode.Parse(s.FinalMask) ?? throw new FormatException("Empty finalmask");
+        else if (s.Protocol == "hysteria2" && s.Obfs.Length > 0)
+        {
+            if (!s.Obfs.Equals("salamander", StringComparison.OrdinalIgnoreCase) || s.ObfsPassword.Length == 0)
+                throw new FormatException("Unsupported Hysteria2 obfuscation");
+            stream["finalmask"] = new JsonObject
+            {
+                ["udp"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "salamander",
+                    ["settings"] = new JsonObject { ["password"] = s.ObfsPassword }
+                })
+            };
+        }
 
         if (network != "hysteria")
             stream["sockopt"] = new JsonObject { ["tcpKeepAliveIdle"] = 30, ["tcpKeepAliveInterval"] = 15 };

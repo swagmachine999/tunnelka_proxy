@@ -89,7 +89,7 @@ public static class ProviderOutbounds
 
         var parsed = JsonNode.Parse(server.ProviderOutboundsJson)?.AsArray()
             ?? throw new FormatException("Provider outbound chain is empty");
-        if (parsed.Count < 2 || parsed.Any(node => node is not JsonObject))
+        if (parsed.Count == 0 || parsed.Any(node => node is not JsonObject))
             throw new FormatException("Provider outbound chain is incomplete");
 
         return Rewrite(parsed, tag, true, physicalInterface).Outbounds;
@@ -125,6 +125,7 @@ public static class ProviderOutbounds
             {
                 XrayConfigBuilder.BindOutbound(outbound, physicalInterface);
             }
+            XrayConfigBuilder.EnsureServerDnsStrategy(outbound);
         }
 
         return (outbounds, tags);

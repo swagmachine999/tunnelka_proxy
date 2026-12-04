@@ -29,9 +29,9 @@ public static class ProviderOutboundFeed
                     if (primary.ValueKind != JsonValueKind.Object)
                         continue;
 
+                    var chain = new List<JsonElement> { primary };
                     if (DialerProxy(primary, out _))
                     {
-                        var chain = new List<JsonElement> { primary };
                         var seen = new HashSet<string>(StringComparer.Ordinal);
                         var current = primary;
                         while (DialerProxy(current, out var reference) && chain.Count < 16 && seen.Add(reference))
@@ -46,6 +46,8 @@ public static class ProviderOutboundFeed
                         if (!DialerProxy(current, out _))
                             server.ProviderOutboundsJson = JsonSerializer.Serialize(chain);
                     }
+                    else
+                        server.ProviderOutboundsJson = JsonSerializer.Serialize(chain);
 
                     server.ProviderBalancedJson = BalancedConfig(item, outbounds, primary);
                 }
@@ -105,10 +107,18 @@ public static class ProviderOutboundFeed
 
     private static bool Matches(ProxyServer server, JsonElement outbound)
     {
-        var protocol = server.Protocol == "ss" ? "shadowsocks" : server.Protocol;
+        var protocol = server.Protocol switch { "ss" => "shadowsocks", "hysteria2" => "hysteria", _ => server.Protocol };
         if (!TryString(outbound, "protocol", out var actual) || actual != protocol
             || !TryObject(outbound, "settings", out var settings))
             return false;
+
+        if (protocol == "hysteria")
+            return TryInt(settings, "version", out var version) && version == 2
+                && TryString(settings, "address", out var host) && host.Equals(server.Address, StringComparison.OrdinalIgnoreCase)
+                && TryInt(settings, "port", out var hysteriaPort) && hysteriaPort == server.Port
+                && TryObject(outbound, "streamSettings", out var stream)
+                && TryObject(stream, "hysteriaSettings", out var hysteria)
+                && TryString(hysteria, "auth", out var auth) && auth == server.Secret;
 
         var target = protocol is "vless" or "vmess" ? "vnext" : "servers";
         if (!TryArray(settings, target, out var entries) || entries.GetArrayLength() == 0)

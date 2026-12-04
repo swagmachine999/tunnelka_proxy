@@ -94,6 +94,14 @@ var chainFeed = """
     """;
 ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, chainFeed);
 Check(chainServer.ProviderOutboundsJson.Length > 0 && otherChainServer.ProviderOutboundsJson.Length == 0, "provider chain is matched by credentials, not just its name");
+var standaloneFeed = """
+    [{"remarks":"Germany","outbounds":[{"tag":"primary","protocol":"vless","settings":{"vnext":[{"address":"vpn.example.com","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"grpc","security":"tls","grpcSettings":{"serviceName":"provider-path"}}}]}]
+    """;
+ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, standaloneFeed);
+var standaloneConfig = JsonNode.Parse(XrayConfigBuilder.Build(chainServer, new RoutingSettings()))!;
+Check(standaloneConfig["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["serviceName"]!.ToString() == "provider-path"
+    && otherChainServer.ProviderOutboundsJson.Length == 0, "single provider outbound preserves transport options only for the matching key");
+ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, chainFeed);
 var chainOutbounds = ProviderOutbounds.Build(chainServer, "out-3", 10810, "Ethernet");
 Check(chainOutbounds.Count == 2 && chainOutbounds[0]["streamSettings"]!["sockopt"]!["dialerProxy"]!.ToString() == "out-3-provider-1"
     && chainOutbounds[1]["tag"]!.ToString() == "out-3-provider-1"
@@ -146,6 +154,26 @@ var fm = "{\"udp\":[{\"type\":\"salamander\",\"settings\":{\"password\":\"test-o
 var hyLink = "hysteria2://test-password@vpn.example.com:443?obfs=salamander&obfs-password=test-obfs&sni=example.com&fm=" + Uri.EscapeDataString(fm) + "#Lithuania";
 var masked = LinkParser.Parse(hyLink);
 Check(masked.FinalMask == fm && !SingBoxRelay.Needs(masked), "Hysteria2 uses native Xray with its finalmask");
+var standardHysteria = LinkParser.Parse("hy2://test-password@vpn.example.com:443?obfs=salamander&obfs-password=test-obfs&sni=example.com#Standard");
+var standardHysteriaConfig = JsonNode.Parse(XrayConfigBuilder.Build(standardHysteria, new RoutingSettings()))!;
+Check(standardHysteriaConfig["outbounds"]![0]!["streamSettings"]!["finalmask"]!["udp"]![0]!["settings"]!["password"]!.ToString() == "test-obfs",
+    "standard Hysteria2 salamander link passes its obfuscation password to Xray");
+var unsupportedObfs = LinkParser.Parse("hy2://test-password@vpn.example.com:443?obfs=unknown&obfs-password=test-obfs#Unsupported");
+var rejectedObfs = false;
+try { XrayConfigBuilder.Build(unsupportedObfs, new RoutingSettings()); }
+catch (FormatException) { rejectedObfs = true; }
+Check(rejectedObfs, "unsupported Hysteria2 obfuscation fails explicitly");
+var providerMasked = LinkParser.Parse(hyLink);
+var otherHysteria = LinkParser.Parse(hyLink.Replace("test-password@", "other-password@"));
+var hysteriaFeed = """
+    [{"remarks":"Lithuania","outbounds":[{"tag":"provider-hy","protocol":"hysteria","settings":{"version":2,"address":"vpn.example.com","port":443},"streamSettings":{"network":"hysteria","security":"tls","hysteriaSettings":{"version":2,"auth":"test-password"},"finalmask":{"quicParams":{"congestion":"bbr"}}}}]}]
+    """;
+ProviderOutboundFeed.Apply(new[] { providerMasked, otherHysteria }, hysteriaFeed);
+var providerHysteria = JsonNode.Parse(XrayConfigBuilder.Build(providerMasked, new RoutingSettings()))!;
+Check(providerHysteria["outbounds"]![0]!["streamSettings"]!["finalmask"]!["quicParams"]!["congestion"]!.ToString() == "bbr"
+    && providerHysteria["outbounds"]![0]!["streamSettings"]!["sockopt"]!["domainStrategy"]!.ToString() == "UseIPv4"
+    && providerHysteria["dns"] is not null && otherHysteria.ProviderOutboundsJson.Length == 0,
+    "matched Hysteria2 provider options retain DNS behavior and do not leak to another key");
 var oldData = new Tunnelka.Storage.AppData();
 oldData.Servers.Add(new ProxyServer { Protocol = "hysteria2", Link = hyLink });
 Tunnelka.Storage.StoredServerMigration.Apply(oldData);
