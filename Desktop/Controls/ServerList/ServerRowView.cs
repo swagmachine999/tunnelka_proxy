@@ -13,7 +13,6 @@ namespace Tunnelka.Desktop;
 
 public sealed class ServerRowView : Border
 {
-    private readonly bool _auto;
     private readonly Border _hoverFill;
     private readonly Border _selectedFill;
     private readonly Border _selectedOutline;
@@ -34,9 +33,8 @@ public sealed class ServerRowView : Border
     public ServerRowView(ProxyServer server)
     {
         Server = server;
-        _auto = AutoServers.IsAuto(server);
-        DisplayName = _auto ? L.T("Авто") : ServerText.CleanName(server);
-        Height = server.Description.Length > 0 && !_auto ? 56 : 42;
+        DisplayName = ServerText.CleanName(server);
+        Height = server.Description.Length > 0 ? 56 : 42;
         Margin = new Thickness(4, 2, 4, 2);
         CornerRadius = new CornerRadius(12);
         Background = Brushes.Transparent;
@@ -62,7 +60,7 @@ public sealed class ServerRowView : Border
         ServerRes.Bind(_bar, BackgroundProperty, "AccentBrush");
 
         var badge = new Canvas { Width = 28, Height = 28, Margin = new Thickness(14, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        var flag = new ServerFlagBadge { Code = _auto ? null : ServerText.CountryCode(server.Name) };
+        var flag = new ServerFlagBadge { Code = ServerText.CountryCode(server.Name) };
         _ring = new Ellipse { Width = 12, Height = 12, IsVisible = false };
         _dot = new Ellipse { Width = 8, Height = 8, IsVisible = false };
         ServerRes.BindColor(_dot, Shape.FillProperty, "MintColor");
@@ -84,10 +82,7 @@ public sealed class ServerRowView : Border
             VerticalAlignment = VerticalAlignment.Center
         };
         ServerRes.Bind(_name, NameView.ForegroundProperty, "TextBrush");
-        IReadOnlyList<NamePart> parts = _auto
-            ? new List<NamePart> { new NamePart("⚡", true), new NamePart(DisplayName, false) }
-            : ServerText.Parts(server);
-        _name.SetParts(parts, null);
+        _name.SetParts(ServerText.Parts(server), null);
 
         _ping = new TextBlock
         {
@@ -116,7 +111,7 @@ public sealed class ServerRowView : Border
         };
         Grid.SetColumn(badge, 0);
         Control nameBlock = _name;
-        if (server.Description.Length > 0 && !_auto)
+        if (server.Description.Length > 0)
         {
             var note = new TextBlock
             {
@@ -151,8 +146,7 @@ public sealed class ServerRowView : Border
         deleteItem.Click += (_, _) => DeleteRequested?.Invoke(this);
         var menu = new ContextMenu();
         menu.Items.Add(connectItem);
-        if (!_auto)
-            menu.Items.Add(deleteItem);
+        menu.Items.Add(deleteItem);
         ContextMenu = menu;
 
         ApplyRing();

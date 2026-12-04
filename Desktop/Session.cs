@@ -51,7 +51,7 @@ public sealed class Session : IDisposable
         Connection = new ConnectionService(Log);
         KillSwitch = new KillSwitch(Log);
         Subscriptions = new SubscriptionService(_settings, Log, () => Connection.IsRunning ? XrayConfigBuilder.HttpPort : null);
-        Autos = new AutoServers(_settings, Subscriptions);
+        Autos = new AutoServers(Data.Servers);
         History = new TrafficHistory(_settings);
         _pinger = new PingService(Log);
         _tracker = new TrafficTracker(_settings);
@@ -173,7 +173,7 @@ public sealed class Session : IDisposable
             _ = SwitchLive();
     }
 
-    public string SelectedLink() => AutoServers.IsAuto(Selected) ? AutoServers.Link(Selected!) : Selected?.Link ?? "";
+    public string SelectedLink() => AutoServers.IsAuto(Selected) ? AutoServers.Link() : Selected?.Link ?? "";
 
     public void Toggle()
     {
@@ -229,10 +229,17 @@ public sealed class Session : IDisposable
 
     private async Task ConnectTo(ProxyServer? server, bool live = false)
     {
+        Connecting = true;
+        StateChanged?.Invoke();
         if (AutoServers.IsAuto(server))
         {
+            if (Data.Tun && !live && !Connection.CanStartTun)
+            {
+                RestartAsAdministrator("--connect");
+                return;
+            }
             Hint?.Invoke(L.T("Ищу самый быстрый сервер…"), Tone.Muted);
-            server = await FindFastest(server!);
+            server = await FindFastest();
             if (server == null)
             {
                 Hint?.Invoke(L.T("Ни один сервер не ответил"), Tone.Bad);
@@ -244,8 +251,6 @@ public sealed class Session : IDisposable
         if (server == null)
             return;
 
-        Connecting = true;
-        StateChanged?.Invoke();
         var outcome = live ? await StartLive(server) : await Start(server) ? StartOutcome.Connected : StartOutcome.Failed;
         if (outcome != StartOutcome.Connected)
         {
@@ -689,7 +694,7 @@ public sealed class Session : IDisposable
 
     private void AfterServersChanged()
     {
-        if (Selected == null || (AutoServers.IsAuto(Selected) ? Autos.Members(Selected).Count == 0 : !Data.Servers.Contains(Selected)))
+        if (Selected == null || (AutoServers.IsAuto(Selected) ? Data.Servers.Count == 0 : !Data.Servers.Contains(Selected)))
             Selected = (AutoServers.IsAuto(Selected) ? null : ServerMatcher.Successor(Selected, Data.Servers)) ?? Data.Servers.FirstOrDefault();
 
         ServersChanged?.Invoke();
@@ -747,9 +752,11 @@ public sealed class Session : IDisposable
 
         if (AutoServers.IsAuto(server))
         {
-            await FindFastest(server);
+            var best = await FindFastest();
             CardsChanged?.Invoke();
             StateChanged?.Invoke();
+            if (best != null)
+                Hint?.Invoke($"{ServerText.CleanName(best)}: {PingText(best)}", PingTone(best.PingMs));
             return;
         }
 
@@ -758,13 +765,11 @@ public sealed class Session : IDisposable
             Hint?.Invoke($"{ServerText.CleanName(server)}: {PingText(server)}", PingTone(server.PingMs));
     }
 
-    private async Task<ProxyServer?> FindFastest(ProxyServer auto)
+    private async Task<ProxyServer?> FindFastest()
     {
-        var servers = Autos.Members(auto);
+        var servers = Autos.Members();
         await PingServers(servers);
-        var best = servers.Where(s => s.PingMs >= 0).OrderBy(s => s.PingMs).FirstOrDefault();
-        auto.PingMs = best?.PingMs ?? -1;
-        return best;
+        return servers.Where(s => s.PingMs >= 0).OrderBy(s => s.PingMs).FirstOrDefault();
     }
 
     private async Task PingServers(List<ProxyServer> servers)
@@ -789,7 +794,7 @@ public sealed class Session : IDisposable
         }
 
         var hero = HeroServer;
-        var shown = hero != null && (servers.Contains(hero) || (AutoServers.IsAuto(hero) && Autos.Members(hero).Any(servers.Contains)));
+        var shown = hero != null && (servers.Contains(hero) || (AutoServers.IsAuto(hero) && servers.Count > 0));
         if (shown)
             SetHeroBusy(true);
         foreach (var server in servers)

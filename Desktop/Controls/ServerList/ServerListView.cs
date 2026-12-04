@@ -96,15 +96,11 @@ public sealed class ServerListView : UserControl
             header.ShowKeyRequested += row => ShowKeyRequested?.Invoke(row.Info);
             header.DeleteRequested += async row => await ConfirmDelete(row.Info);
             Add(new Item(header, null, header));
-            if (subscriptionServers.Count > 0)
-                AddServer(_session.Autos.For(url));
             foreach (var server in subscriptionServers)
                 AddServer(server);
         }
 
         var loose = data.Servers.Where(s => s.SubscriptionUrl == null || !subscriptions.IsKnown(s.SubscriptionUrl)).ToList();
-        if (loose.Count > 1)
-            AddServer(_session.Autos.For(null));
         foreach (var server in loose)
             AddServer(server);
 

@@ -176,6 +176,11 @@
       <Setter Property="Background" Value="{DynamicResource CardBrush}" />
       <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentStrongBrush}" />
     </Style>
+    <Style Selector="Button.soft.auto-selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
     <Style Selector="Button.accent /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
       <Setter Property="TextElement.Foreground" Value="White" />

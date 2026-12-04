@@ -43,6 +43,12 @@ var securedCfg = TunConfigBuilder.Build(p.SocksPort, p.Routing, p.ServerHost, p.
 Check(securedCfg.Contains("abcd1234") && securedCfg.Contains("secretpass99"), "tun config carries socks credentials");
 Check(!cfg.Contains("\"username\""), "tun config without credentials has none");
 ProxyServer Srv(string name, string address, string sub, string secret = "id") => new() { Protocol = "vless", Name = name, Address = address, Port = 443, Secret = secret, SubscriptionUrl = sub };
+var autoCandidates = new List<ProxyServer> { Srv("Первый", "1.1.1.1", "https://a"), Srv("Второй", "2.2.2.2", "https://b") };
+var automatic = new AutoServers(autoCandidates);
+Check(automatic.Members().SequenceEqual(autoCandidates), "auto considers locations from every provider");
+Check(ReferenceEquals(automatic.Restore("auto:https://a"), automatic.For()), "old provider auto choice restores as global auto");
+autoCandidates.Add(Srv("Третий", "3.3.3.3", "https://c"));
+Check(automatic.Members().Count == 3, "auto sees locations added after refresh");
 var oldSelected = Srv("Германия", "1.1.1.1", "https://a");
 var refreshed = new List<ProxyServer> { Srv("Другой", "9.9.9.9", "https://b"), Srv("Франция", "2.2.2.2", "https://a"), Srv("Германия 2", "1.1.1.1", "https://a"), Srv("Германия", "3.3.3.3", "https://a") };
 Check(oldSelected.IsSameAs(Srv("переименован", "1.1.1.1", "https://a")), "same endpoint is same server even if renamed");

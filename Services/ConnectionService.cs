@@ -63,6 +63,8 @@ public sealed class ConnectionService : IDisposable
 
     public bool CanRecover => !_xray.IsRunning && _tun.IsRunning && LocalAccess.Enabled;
 
+    public bool CanStartTun => Elevation.IsAdministrator() || (_service.IsAvailable && File.Exists(ServiceConstants.SingBoxPath));
+
     public string DescribeExit() =>
         L.F("Xray: {0}; sing-box: {1}", DescribeCore(_xray.IsRunning, _xray.ExitCode), DescribeCore(_serviceTun.IsRunning || _localTun.IsRunning, _serviceTun.ExitCode ?? _localTun.ExitCode));
 

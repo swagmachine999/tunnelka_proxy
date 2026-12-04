@@ -5,45 +5,33 @@ namespace Tunnelka.Services;
 public sealed class AutoServers
 {
     private const string LinkPrefix = "auto:";
-    private const string LegacyLink = "auto";
+    private const string LinkValue = "auto";
 
-    private readonly Settings _settings;
-    private readonly SubscriptionService _subscriptions;
-    private readonly Dictionary<string, ProxyServer> _autos = new();
+    private readonly IReadOnlyList<ProxyServer> _servers;
+    private readonly ProxyServer _auto = new() { Protocol = "auto", Name = "⚡ " + L.T("Авто") };
 
-    public AutoServers(Settings settings, SubscriptionService subscriptions)
+    public AutoServers(IReadOnlyList<ProxyServer> servers)
     {
-        _settings = settings;
-        _subscriptions = subscriptions;
+        _servers = servers;
     }
 
     public static bool IsAuto(ProxyServer? server) => server?.Protocol == "auto";
 
-    public static string Link(ProxyServer auto) => LinkPrefix + auto.SubscriptionUrl;
+    public static string Link() => LinkValue;
 
-    public ProxyServer For(string? subscriptionUrl)
+    public ProxyServer For()
     {
-        var key = subscriptionUrl ?? "";
-        if (!_autos.TryGetValue(key, out var auto))
-        {
-            auto = new ProxyServer { Protocol = "auto", Name = "⚡ " + L.T("Авто"), SubscriptionUrl = subscriptionUrl };
-            _autos[key] = auto;
-        }
-        return auto;
+        _auto.Name = "⚡ " + L.T("Авто");
+        return _auto;
     }
 
-    public List<ProxyServer> Members(ProxyServer auto) =>
-        auto.SubscriptionUrl != null
-            ? _subscriptions.Servers(auto.SubscriptionUrl)
-            : _settings.Data.Servers.Where(s => s.SubscriptionUrl == null || !_subscriptions.IsKnown(s.SubscriptionUrl)).ToList();
+    public List<ProxyServer> Members() => _servers.ToList();
 
     public ProxyServer? Restore(string link)
     {
-        if (link != LegacyLink && !link.StartsWith(LinkPrefix))
+        if (link != LinkValue && !link.StartsWith(LinkPrefix, StringComparison.Ordinal))
             return null;
 
-        var url = link == LegacyLink ? _subscriptions.Profiles.FirstOrDefault()?.Url : link.Substring(LinkPrefix.Length);
-        var auto = For(string.IsNullOrEmpty(url) ? null : url);
-        return Members(auto).Count > 0 ? auto : null;
+        return _servers.Count > 0 ? For() : null;
     }
 }

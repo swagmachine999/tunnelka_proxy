@@ -119,6 +119,7 @@ public static class L
         ["Пинг {0} мс"] = "Ping {0} ms",
         ["Сервер не ответил"] = "Server did not respond",
         ["Авто"] = "Auto",
+        ["Выбрать самую быструю локацию из всех подписок"] = "Choose the fastest location across all subscriptions",
         ["Самый быстрый сервер по пингу"] = "Fastest server by ping",
         ["Ищу самый быстрый сервер…"] = "Looking for the fastest server…",
         ["Ни один сервер не ответил"] = "No server responded",
