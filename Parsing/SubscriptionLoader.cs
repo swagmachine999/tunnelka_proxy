@@ -62,9 +62,12 @@ public static class SubscriptionLoader
         DescriptionFeed.Apply(servers, text);
         ProviderOutboundFeed.Apply(servers, text);
         var providerJson = await LoadProviderJson(url, proxyPort, sendHwid);
+        if (!servers.Any(server => ProviderOutboundFeed.IsAutoName(server.Name))
+            && ProviderOutboundFeed.ReadAuto(providerJson, url) is { } providedAuto)
+            servers.Insert(0, providedAuto);
         DescriptionFeed.Apply(servers, providerJson);
         var providerFeedAvailable = ProviderOutboundFeed.Apply(servers, providerJson);
-        if (servers.Any(server => server.Description.Length == 0))
+        if (servers.Any(server => server.Protocol != "provider-auto" && server.Description.Length == 0))
             DescriptionFeed.Apply(servers, await LoadLegacyDescriptions(url, proxyPort, sendHwid));
 
         return new SubscriptionResult(servers, info, providerFeedAvailable);

@@ -837,7 +837,7 @@ public sealed class Session : IDisposable
         _ => Tone.Bad
     };
 
-    public (string Host, int Port)? LossTarget() => Active is { } s ? (s.Address, s.Port) : null;
+    public (string Host, int Port)? LossTarget() => Active is { Protocol: not "provider-auto" } s ? (s.Address, s.Port) : null;
 
     public void RestartSpeedAveraging() => _tracker.RestartAveraging();
 

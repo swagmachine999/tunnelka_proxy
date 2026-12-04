@@ -25,7 +25,7 @@ public sealed class AutoServers
         return _auto;
     }
 
-    public List<ProxyServer> Members() => _servers.ToList();
+    public List<ProxyServer> Members() => _servers.Where(server => server.Protocol != "provider-auto").ToList();
 
     public ProxyServer? Restore(string link)
     {

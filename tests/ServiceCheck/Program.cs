@@ -263,6 +263,14 @@ Check(chainExport["outbounds"]!.AsArray().Count == 3
 var balancedFeed = """
     [{"remarks":"Germany","outbounds":[{"tag":"primary","protocol":"vless","settings":{"vnext":[{"address":"vpn.example.com","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"grpc","security":"tls","sockopt":{"dialerProxy":"noise"}}},{"tag":"backup","protocol":"vless","settings":{"vnext":[{"address":"backup.example.com","port":443,"users":[{"id":"33333333-3333-3333-3333-333333333333"}]}]},"streamSettings":{"network":"grpc","security":"tls"}},{"tag":"noise","protocol":"freedom","settings":{"noises":[{"type":"rand","delay":"1-2","packet":"1-2"}]}}],"routing":{"balancers":[{"tag":"provider-balance","selector":["primary","backup"],"fallbackTag":"primary","strategy":{"type":"leastPing"}}]},"burstObservatory":{"pingConfig":{"sampling":2,"destination":"https://www.gstatic.com/generate_204","interval":"15s","timeout":"4s"}}}]
     """;
+var providerAutoFeed = balancedFeed.Replace("\"Germany\"", "\"⚡ Авто\"");
+var providedAuto = ProviderOutboundFeed.ReadAuto(providerAutoFeed, "https://provider.example.com/key")!;
+Check(providedAuto != null && providedAuto.Protocol == "provider-auto"
+    && providedAuto.Address == "vpn.example.com" && providedAuto.ProviderBalancedJson.Length > 0
+    && !AutoServers.IsAuto(providedAuto)
+    && new AutoServers(new[] { providedAuto, chainServer }).Members().SequenceEqual(new[] { chainServer })
+    && JsonNode.Parse(XrayConfigBuilder.Build(providedAuto, new RoutingSettings()))!["routing"]!["balancers"]![0]!["selector"]!.AsArray().Count == 2,
+    "provider-supplied auto config stays in its subscription and uses its balancer");
 ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, balancedFeed);
 Check(chainServer.ProviderBalancedJson.Length > 0 && otherChainServer.ProviderBalancedJson.Length == 0, "provider balancer is matched to the correct server");
 var balancedPath = ProviderOutbounds.BuildPath(chainServer, "out-3", 10810, "Ethernet");

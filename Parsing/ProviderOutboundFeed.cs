@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Tunnelka.Models;
 
@@ -5,6 +7,93 @@ namespace Tunnelka.Parsing;
 
 public static class ProviderOutboundFeed
 {
+    public static ProxyServer? ReadAuto(string json, string subscriptionUrl)
+    {
+        if (!json.TrimStart().StartsWith('['))
+            return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                return null;
+
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (!TryString(item, "remarks", out var name) || !IsAutoName(name)
+                    || !TryArray(item, "outbounds", out var outbounds)
+                    || !TryObject(item, "routing", out var routing)
+                    || !TryArray(routing, "balancers", out var balancers))
+                    continue;
+
+                foreach (var balancer in balancers.EnumerateArray())
+                {
+                    if (!TryArray(balancer, "selector", out var selectors))
+                        continue;
+
+                    foreach (var selector in selectors.EnumerateArray())
+                    {
+                        var tag = selector.ValueKind == JsonValueKind.String ? selector.GetString() : null;
+                        var primary = outbounds.EnumerateArray().FirstOrDefault(outbound =>
+                            tag != null && TryString(outbound, "tag", out var outboundTag) && outboundTag == tag);
+                        if (primary.ValueKind != JsonValueKind.Object || !TryEndpoint(primary, out var address, out var port))
+                            continue;
+
+                        var balanced = BalancedConfig(item, outbounds, primary);
+                        if (balanced.Length == 0)
+                            continue;
+
+                        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subscriptionUrl)))[..16];
+                        return new ProxyServer
+                        {
+                            Protocol = "provider-auto",
+                            Name = name,
+                            Address = address,
+                            Port = port,
+                            Secret = id,
+                            Link = "provider-auto:" + id,
+                            SubscriptionUrl = subscriptionUrl,
+                            ProviderBalancedJson = balanced
+                        };
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    public static bool IsAutoName(string name)
+    {
+        var value = name.Replace("⚡", "").Trim();
+        return value.Equals("Авто", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Auto", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryEndpoint(JsonElement outbound, out string address, out int port)
+    {
+        address = "";
+        port = 0;
+        if (!TryString(outbound, "protocol", out var protocol)
+            || !TryObject(outbound, "settings", out var settings))
+            return false;
+
+        if (protocol == "hysteria")
+            return TryString(settings, "address", out address) && address.Length > 0
+                && TryInt(settings, "port", out port) && port is > 0 and <= 65535;
+
+        var target = protocol is "vless" or "vmess" ? "vnext" : "servers";
+        if (protocol is not ("vless" or "vmess" or "trojan" or "shadowsocks")
+            || !TryArray(settings, target, out var endpoints) || endpoints.GetArrayLength() == 0)
+            return false;
+
+        return TryString(endpoints[0], "address", out address) && address.Length > 0
+            && TryInt(endpoints[0], "port", out port) && port is > 0 and <= 65535;
+    }
+
     public static bool Apply(IEnumerable<ProxyServer> servers, string json)
     {
         if (!json.TrimStart().StartsWith('['))
