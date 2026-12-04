@@ -96,6 +96,8 @@ public static class XrayConfigBuilder
             }
         };
 
+        AttachServerDns(config, new[] { server }.Concat(splitServers?.Select(item => item.Server) ?? Array.Empty<ProxyServer>()));
+
         ProviderOutbounds.Attach(config, proxyPath);
         config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "direct", ["protocol"] = "freedom" });
         config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "block", ["protocol"] = "blackhole" });
@@ -136,6 +138,18 @@ public static class XrayConfigBuilder
             stream["sockopt"] = sockopt;
         }
         sockopt["interface"] = physicalInterface;
+    }
+
+    public static void AttachServerDns(JsonObject config, IEnumerable<ProxyServer> servers)
+    {
+        if (!servers.Any(server => server.Protocol == "hysteria2" && !IPAddress.TryParse(server.Address, out _)))
+            return;
+
+        config["dns"] = new JsonObject
+        {
+            ["servers"] = new JsonArray("https+local://1.1.1.1/dns-query", "https+local://8.8.8.8/dns-query", "localhost"),
+            ["queryStrategy"] = "UseIPv4"
+        };
     }
 
     private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing, ProviderOutbounds.Path proxyPath)
@@ -336,6 +350,8 @@ public static class XrayConfigBuilder
 
         if (network != "hysteria")
             stream["sockopt"] = new JsonObject { ["tcpKeepAliveIdle"] = 30, ["tcpKeepAliveInterval"] = 15 };
+        else if (!IPAddress.TryParse(s.Address, out _))
+            stream["sockopt"] = new JsonObject { ["domainStrategy"] = "UseIPv4" };
 
         if (s.Security == "tls")
         {

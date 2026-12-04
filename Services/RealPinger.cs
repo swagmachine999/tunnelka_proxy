@@ -317,6 +317,8 @@ public static class RealPinger
             ["routing"] = new JsonObject { ["rules"] = rules }
         };
 
+        XrayConfigBuilder.AttachServerDns(config, servers);
+
         foreach (var path in paths)
             ProviderOutbounds.Attach(config, path);
 

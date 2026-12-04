@@ -150,10 +150,18 @@ var oldData = new Tunnelka.Storage.AppData();
 oldData.Servers.Add(new ProxyServer { Protocol = "hysteria2", Link = hyLink });
 Tunnelka.Storage.StoredServerMigration.Apply(oldData);
 Check(oldData.Servers[0].FinalMask == fm, "stored servers recover finalmask without a subscription refresh");
-var nativeHy = JsonNode.Parse(XrayConfigBuilder.Build(masked, new RoutingSettings(), true, "Ethernet"))!["outbounds"]![0]!;
+var nativeHyConfig = JsonNode.Parse(XrayConfigBuilder.Build(masked, new RoutingSettings(), true, "Ethernet"))!;
+var nativeHy = nativeHyConfig["outbounds"]![0]!;
 Check(nativeHy["protocol"]!.ToString() == "hysteria" && nativeHy["streamSettings"]!["network"]!.ToString() == "hysteria"
     && nativeHy["streamSettings"]!["finalmask"]!["udp"]![0]!["settings"]!["password"]!.ToString() == "test-obfs"
     && nativeHy["streamSettings"]!["sockopt"]!["tcpKeepAliveIdle"] == null, "Xray receives Hysteria2 mask without TCP socket tuning");
+Check(nativeHy["streamSettings"]!["sockopt"]!["domainStrategy"]!.ToString() == "UseIPv4"
+    && nativeHyConfig["dns"]!["servers"]!.AsArray().Count == 3
+    && nativeHyConfig["dns"]!["queryStrategy"]!.ToString() == "UseIPv4", "domain-based Hysteria2 uses two encrypted DNS sources and a system fallback");
+var ipHysteria = LinkParser.Parse("hysteria2://test-password@203.0.113.1:443?sni=example.com#IP");
+var ipHysteriaConfig = JsonNode.Parse(XrayConfigBuilder.Build(ipHysteria, new RoutingSettings()))!;
+Check(ipHysteriaConfig["dns"] == null && ipHysteriaConfig["outbounds"]![0]!["streamSettings"]!["sockopt"] == null,
+    "literal Hysteria2 addresses do not trigger DNS lookup");
 var pinnedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) }, physicalInterface: "Ethernet"))!;
 Check(pinnedRelay["route"]!["default_interface"]!.ToString() == "Ethernet"
     && pinnedRelay["route"]!["auto_detect_interface"] == null
