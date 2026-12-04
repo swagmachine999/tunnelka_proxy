@@ -49,6 +49,8 @@ Check(automatic.Members().SequenceEqual(autoCandidates), "auto considers locatio
 Check(ReferenceEquals(automatic.Restore("auto:https://a"), automatic.For()), "old provider auto choice restores as global auto");
 autoCandidates.Add(Srv("Третий", "3.3.3.3", "https://c"));
 Check(automatic.Members().Count == 3, "auto sees locations added after refresh");
+var providerAuto = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111" + "@vpn.example.com:443?type=tcp#%E2%9A%A1%20%D0%90%D0%B2%D1%82%D0%BE");
+Check(providerAuto.Name == "⚡ Авто" && !AutoServers.IsAuto(providerAuto), "provider auto link remains a selectable server");
 var oldSelected = Srv("Германия", "1.1.1.1", "https://a");
 var refreshed = new List<ProxyServer> { Srv("Другой", "9.9.9.9", "https://b"), Srv("Франция", "2.2.2.2", "https://a"), Srv("Германия 2", "1.1.1.1", "https://a"), Srv("Германия", "3.3.3.3", "https://a") };
 Check(oldSelected.IsSameAs(Srv("переименован", "1.1.1.1", "https://a")), "same endpoint is same server even if renamed");

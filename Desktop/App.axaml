@@ -176,10 +176,20 @@
       <Setter Property="Background" Value="{DynamicResource CardBrush}" />
       <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentStrongBrush}" />
     </Style>
-    <Style Selector="Button.soft.auto-selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource CardSelectedBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-      <Setter Property="BorderThickness" Value="1.5" />
+    <Style Selector="Button.auto-action">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.auto-action /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Button.auto-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+    </Style>
+    <Style Selector="Button.auto-action.auto-selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentStrongBrush}" />
     </Style>
     <Style Selector="Button.accent /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentGradient}" />

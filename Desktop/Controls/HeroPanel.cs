@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Tunnelka.Models;
-using Tunnelka.Services;
 
 namespace Tunnelka.Desktop.Controls;
 
@@ -17,7 +16,6 @@ public sealed class HeroPanel : UserControl
     private readonly HeroStage _stage = new();
     private readonly HeroHeader _header = new();
     private readonly HeroFooter _footer = new();
-    private readonly Button _autoButton = new() { Width = 88, Height = 34, Padding = new Thickness(0), FontSize = 13 };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Render);
 
@@ -30,9 +28,7 @@ public sealed class HeroPanel : UserControl
         _session = session;
         ActualThemeVariantChanged += (_, _) => ApplyColors();
 
-        _autoButton.Classes.Add("soft");
-        _autoButton.Click += (_, _) => _session.Select(_session.Autos.For());
-        Content = new HeroLayout(_stage, _header, _footer, _autoButton);
+        Content = new HeroLayout(_stage, _header, _footer);
 
         _timer.Interval = TimeSpan.FromMilliseconds(FrameDefaultMs);
         _timer.Tick += OnTick;
@@ -65,8 +61,6 @@ public sealed class HeroPanel : UserControl
     {
         _header.SetProxyText(L.T("Прокси"));
         _footer.SetButtonTexts(L.T("Обновить подписку"), L.T("Проверка пинга"));
-        _autoButton.Content = "⚡ " + L.T("Авто");
-        ToolTip.SetTip(_autoButton, L.T("Выбрать самую быструю локацию из всех подписок"));
         _stage.SetTexts(L.T("Подключение"), L.T("Подключено"), L.T("Отключено"));
         _footer.ResetServer();
         UpdateServer();
@@ -144,9 +138,6 @@ public sealed class HeroPanel : UserControl
 
     private void Refresh()
     {
-        _autoButton.IsVisible = _session.Data.Servers.Count > 0;
-        _autoButton.IsEnabled = !_session.Busy;
-        _autoButton.Classes.Set("auto-selected", AutoServers.IsAuto(_session.Selected));
         _stage.Connected = _session.Active != null;
         _stage.Connecting = _session.Connecting;
         if (_stage.Connected)
