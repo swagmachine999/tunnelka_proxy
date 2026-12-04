@@ -15,6 +15,7 @@ public sealed class ServersPage : UserControl
     private readonly TextBlock _title;
     private readonly ServerSearchBox _search;
     private readonly Button _auto;
+    private readonly TextBlock _autoLabel;
     private readonly ServerIcon _pingAll;
     private readonly Button _scan;
     private readonly Button _share;
@@ -36,13 +37,29 @@ public sealed class ServersPage : UserControl
         {
             Width = 88,
             Height = 44,
-            Padding = new Thickness(0, 4, 0, 0),
+            Padding = new Thickness(0),
             FontSize = 15 * 1.1,
             FontWeight = FontWeight.SemiBold,
             FontFamily = new FontFamily("Segoe UI"),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch
         };
+        var autoContent = new Grid();
+        autoContent.Children.Add(new TextBlock
+        {
+            Text = "⚡",
+            Margin = new Thickness(8, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        _autoLabel = new TextBlock
+        {
+            Text = L.T("Авто"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        autoContent.Children.Add(_autoLabel);
+        _auto.Content = autoContent;
         _auto.Classes.Add("auto-action");
         _auto.Click += (_, _) => _session.Select(_session.Autos.For());
 
@@ -112,7 +129,7 @@ public sealed class ServersPage : UserControl
     {
         _title.Text = L.T("Серверы");
         _search.Localize();
-        _auto.Content = "⚡ " + L.T("Авто");
+        _autoLabel.Text = L.T("Авто");
         ToolTip.SetTip(_auto, L.T("Выбрать самую быструю локацию из всех подписок"));
         ToolTip.SetTip(_pingAll, L.T("Проверить пинг всех серверов"));
         _scan.Content = L.T("Сканировать QR");
