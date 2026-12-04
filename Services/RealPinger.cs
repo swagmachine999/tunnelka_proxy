@@ -107,6 +107,12 @@ public static class RealPinger
             }
             catch (Exception ex)
             {
+                if (servers.Count > 1)
+                {
+                    Kill(relay);
+                    relay = null;
+                    return await TryIndividually(servers, urls, progress);
+                }
                 return servers.ToDictionary(server => server, _ => PingResult.Failed(PingFailure.Configuration, ex.GetType().Name));
             }
 
@@ -114,11 +120,29 @@ public static class RealPinger
             {
                 process = Run(XrayRunner.XrayPath, configPath);
                 if (process == null || !await WaitForPort(process, ports[0]))
+                {
+                    if (servers.Count > 1)
+                    {
+                        Kill(process);
+                        process = null;
+                        Kill(relay);
+                        relay = null;
+                        return await TryIndividually(servers, urls, progress);
+                    }
                     return servers.ToDictionary(server => server,
                         _ => PingResult.Failed(PingFailure.CoreStart, ExitDetail(process)));
+                }
             }
             catch (Exception ex)
             {
+                if (servers.Count > 1)
+                {
+                    Kill(process);
+                    process = null;
+                    Kill(relay);
+                    relay = null;
+                    return await TryIndividually(servers, urls, progress);
+                }
                 return servers.ToDictionary(server => server,
                     _ => PingResult.Failed(PingFailure.CoreStart, ex.GetType().Name));
             }
@@ -160,6 +184,25 @@ public static class RealPinger
             Delete(configPath);
             Delete(relayPath);
         }
+    }
+
+    private static async Task<Dictionary<ProxyServer, PingResult>> TryIndividually(
+        IReadOnlyList<ProxyServer> servers, IReadOnlyList<string> urls, Action<ProxyServer, PingResult>? progress)
+    {
+        using var gate = new SemaphoreSlim(Parallel);
+        var tasks = servers.Select(async server =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                return (Server: server, Result: (await TryBatch(new[] { server }, urls, progress))[server]);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+        return (await Task.WhenAll(tasks)).ToDictionary(item => item.Server, item => item.Result);
     }
 
     private static Process? Run(string exe, string configPath)
@@ -318,10 +361,10 @@ public static class RealPinger
             ["routing"] = new JsonObject { ["rules"] = rules }
         };
 
-        XrayConfigBuilder.AttachServerDns(config, servers);
-
         foreach (var path in paths)
             ProviderOutbounds.Attach(config, path);
+
+        XrayConfigBuilder.AttachServerDns(config);
 
         return config.ToJsonString(new JsonSerializerOptions { WriteIndented = false, TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
     }

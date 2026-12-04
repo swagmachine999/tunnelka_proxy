@@ -84,6 +84,7 @@ public static class ProviderOutbounds
         {
             var outbound = XrayConfigBuilder.Outbound(server, tag, relayPort, secureRelay);
             XrayConfigBuilder.BindOutbound(outbound, physicalInterface);
+            XrayConfigBuilder.EnsureServerDnsStrategy(outbound);
             return new[] { outbound };
         }
 
@@ -124,8 +125,8 @@ public static class ProviderOutbounds
             else
             {
                 XrayConfigBuilder.BindOutbound(outbound, physicalInterface);
+                XrayConfigBuilder.EnsureServerDnsStrategy(outbound);
             }
-            XrayConfigBuilder.EnsureServerDnsStrategy(outbound);
         }
 
         return (outbounds, tags);

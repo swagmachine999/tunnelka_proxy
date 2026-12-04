@@ -96,8 +96,6 @@ public static class XrayConfigBuilder
             }
         };
 
-        AttachServerDns(config, new[] { server }.Concat(splitServers?.Select(item => item.Server) ?? Array.Empty<ProxyServer>()));
-
         ProviderOutbounds.Attach(config, proxyPath);
         config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "direct", ["protocol"] = "freedom" });
         config["outbounds"]!.AsArray().Add(new JsonObject { ["tag"] = "block", ["protocol"] = "blackhole" });
@@ -118,6 +116,8 @@ public static class XrayConfigBuilder
                 });
             }
         }
+
+        AttachServerDns(config);
 
         return config.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
     }
@@ -140,33 +140,59 @@ public static class XrayConfigBuilder
         sockopt["interface"] = physicalInterface;
     }
 
-    public static void AttachServerDns(JsonObject config, IEnumerable<ProxyServer> servers)
+    public static void AttachServerDns(JsonObject config)
     {
-        if (!servers.Any(server => server.Protocol == "hysteria2" && !IPAddress.TryParse(server.Address, out _)))
+        var strategies = config["outbounds"]?.AsArray()
+            .Select(outbound => outbound?["streamSettings"]?["sockopt"]?["domainStrategy"]?.ToString())
+            .Where(strategy => strategy is "UseIP" or "UseIPv4" or "UseIPv6")
+            .ToList();
+        if (strategies is not { Count: > 0 })
             return;
 
         config["dns"] = new JsonObject
         {
             ["servers"] = new JsonArray("https+local://1.1.1.1/dns-query", "https+local://8.8.8.8/dns-query", "localhost"),
-            ["queryStrategy"] = "UseIPv4"
+            ["queryStrategy"] = strategies.All(strategy => strategy == "UseIPv4") ? "UseIPv4" : "UseIP"
         };
     }
 
     public static void EnsureServerDnsStrategy(JsonObject outbound)
     {
-        if (outbound["protocol"]?.ToString() != "hysteria"
-            || outbound["settings"]?["address"] is not JsonNode address
-            || IPAddress.TryParse(address.ToString(), out _)
-            || outbound["streamSettings"] is not JsonObject stream)
+        var protocol = outbound["protocol"]?.ToString();
+        var settings = outbound["settings"] as JsonObject;
+        var address = protocol switch
+        {
+            "hysteria" => settings?["address"]?.ToString(),
+            "vless" or "vmess" => (settings?["vnext"] as JsonArray)?.FirstOrDefault()?["address"]?.ToString(),
+            "trojan" or "shadowsocks" => (settings?["servers"] as JsonArray)?.FirstOrDefault()?["address"]?.ToString(),
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(address) || IPAddress.TryParse(address, out _))
             return;
 
+        if (outbound["streamSettings"] is not JsonObject stream)
+        {
+            stream = new JsonObject();
+            outbound["streamSettings"] = stream;
+        }
         if (stream["sockopt"] is not JsonObject sockopt)
         {
             sockopt = new JsonObject();
             stream["sockopt"] = sockopt;
         }
+        if (sockopt["dialerProxy"]?.ToString() is { Length: > 0 })
+            return;
         if (sockopt["domainStrategy"] is null)
-            sockopt["domainStrategy"] = "UseIPv4";
+            sockopt["domainStrategy"] = protocol == "hysteria" ? "UseIPv4" : "UseIP";
+        if (protocol != "hysteria" && sockopt["domainStrategy"]?.ToString() == "UseIP"
+            && sockopt["happyEyeballs"] is null)
+            sockopt["happyEyeballs"] = new JsonObject
+            {
+                ["tryDelayMs"] = 250,
+                ["prioritizeIPv6"] = false,
+                ["interleave"] = 1,
+                ["maxConcurrentTry"] = 4
+            };
     }
 
     private static JsonObject RuleNode(RoutingRule rule, RoutingSettings routing, ProviderOutbounds.Path proxyPath)
@@ -334,11 +360,16 @@ public static class XrayConfigBuilder
                 stream["httpupgradeSettings"] = new JsonObject { ["path"] = Or(s.Path, "/"), ["host"] = s.Host };
                 break;
             case "xhttp":
-                stream["xhttpSettings"] = new JsonObject { ["path"] = Or(s.Path, "/"), ["host"] = s.Host, ["mode"] = Or(s.Mode, "auto") };
+                var xhttp = new JsonObject { ["path"] = Or(s.Path, "/"), ["host"] = s.Host, ["mode"] = Or(s.Mode, "auto") };
+                if (!string.IsNullOrWhiteSpace(s.XhttpExtra) && s.XhttpExtra != "null")
+                    xhttp["extra"] = JsonNode.Parse(s.XhttpExtra) as JsonObject
+                        ?? throw new FormatException("Invalid XHTTP extra");
+                stream["xhttpSettings"] = xhttp;
                 break;
             case "grpc":
                 stream["grpcSettings"] = new JsonObject
                 {
+                    ["authority"] = s.GrpcAuthority,
                     ["serviceName"] = s.ServiceName,
                     ["multiMode"] = s.Mode == "multi",
                     ["idle_timeout"] = 30,
@@ -387,7 +418,7 @@ public static class XrayConfigBuilder
         {
             var tls = new JsonObject
             {
-                ["serverName"] = Or(s.Sni, Or(s.Host, s.Address)),
+                ["serverName"] = Or(s.Sni, s.Address),
                 ["fingerprint"] = Or(s.Fingerprint, "chrome")
             };
             if (s.AllowInsecure)

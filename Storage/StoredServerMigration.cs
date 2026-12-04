@@ -11,7 +11,10 @@ public static class StoredServerMigration
             var needsMask = server.FinalMask.Length == 0 && server.Link.Contains("fm=", StringComparison.OrdinalIgnoreCase);
             var needsCertName = server.VerifyPeerCertByName.Length == 0 && server.Link.Contains("vcn=", StringComparison.OrdinalIgnoreCase);
             var needsCertPin = server.PinnedPeerCertSha256.Length == 0 && server.Link.Contains("pcs=", StringComparison.OrdinalIgnoreCase);
-            if (!needsMask && !needsCertName && !needsCertPin)
+            var needsXhttpExtra = server.XhttpExtra.Length == 0 && server.Link.Contains("extra=", StringComparison.OrdinalIgnoreCase);
+            var needsGrpcAuthority = server.GrpcAuthority.Length == 0 && (server.Link.Contains("authority=", StringComparison.OrdinalIgnoreCase)
+                || server.Network == "grpc" && server.Link.Contains("host=", StringComparison.OrdinalIgnoreCase));
+            if (!needsMask && !needsCertName && !needsCertPin && !needsXhttpExtra && !needsGrpcAuthority)
                 continue;
 
             try
@@ -23,6 +26,10 @@ public static class StoredServerMigration
                     server.VerifyPeerCertByName = parsed.VerifyPeerCertByName;
                 if (needsCertPin)
                     server.PinnedPeerCertSha256 = parsed.PinnedPeerCertSha256;
+                if (needsXhttpExtra)
+                    server.XhttpExtra = parsed.XhttpExtra;
+                if (needsGrpcAuthority)
+                    server.GrpcAuthority = parsed.GrpcAuthority;
             }
             catch (Exception)
             {

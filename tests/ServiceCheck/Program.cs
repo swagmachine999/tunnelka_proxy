@@ -64,6 +64,67 @@ var notedQuery = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@
 Check(notedQuery.Name == "Name" && notedQuery.Description == "Быстрый сервер", "provider description is read from the query");
 var plain = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=tcp#Name");
 Check(plain.Name == "Name" && plain.Description == "", "no description when the provider sends none");
+var vmessUri = LinkParser.Parse("vmess://11111111-1111-1111-1111-111111111111@vpn.example.com:443?encryption=auto&type=ws&security=tls&sni=front.example.com&host=front.example.com&path=%2Fstream#VMess");
+Check(vmessUri.Protocol == "vmess" && vmessUri.Method == "auto" && vmessUri.Network == "ws"
+    && vmessUri.Sni == "front.example.com" && vmessUri.Path == "/stream",
+    "VMess AEAD URI retains its transport and TLS settings");
+var protocolLinks = new[]
+{
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=tcp&security=tls&sni=front.example.com#VLESS RAW TLS",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=grpc&security=tls&sni=front.example.com&serviceName=tunnel#VLESS GRPC TLS",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=ws&security=tls&sni=front.example.com&host=front.example.com&path=%2Fstream#VLESS WS TLS",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=xhttp&security=tls&sni=front.example.com&path=%2Fstream#VLESS XHTTP TLS",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=httpupgrade&security=tls&sni=front.example.com&path=%2Fstream#VLESS HTTPUpgrade TLS",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=tcp&security=reality&sni=front.example.com&pbk=wmSNNvJaRmvSEriWTiNS9qPXKp0609lsMuFVeJjVnmI&sid=01234567#VLESS RAW REALITY",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=grpc&security=reality&sni=front.example.com&pbk=wmSNNvJaRmvSEriWTiNS9qPXKp0609lsMuFVeJjVnmI&sid=01234567&serviceName=tunnel#VLESS GRPC REALITY",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=xhttp&security=reality&sni=front.example.com&pbk=wmSNNvJaRmvSEriWTiNS9qPXKp0609lsMuFVeJjVnmI&sid=01234567&path=%2Fstream#VLESS XHTTP REALITY",
+    "vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=mkcp&security=tls&sni=front.example.com#VLESS mKCP TLS",
+    "vmess://11111111-1111-1111-1111-111111111111@vpn.example.com:443?encryption=auto&type=ws&security=tls&sni=front.example.com&path=%2Fstream#VMess WS TLS",
+    "trojan://synthetic-password@vpn.example.com:443?type=grpc&security=tls&sni=front.example.com&serviceName=tunnel#Trojan GRPC TLS",
+    "ss://YWVzLTI1Ni1nY206c3ludGhldGljLXBhc3N3b3Jk@vpn.example.com:443#Shadowsocks",
+    "hy2://synthetic-password@vpn.example.com:443?sni=front.example.com#Hysteria2"
+};
+var protocolServers = protocolLinks.Select(LinkParser.Parse).ToArray();
+Check(protocolServers.Length == 13 && protocolServers.All(server => server.Address == "vpn.example.com")
+    && protocolServers.All(server => XrayConfigBuilder.Build(server, new RoutingSettings()).Length > 0),
+    "supported link protocols build independent ping and connection outbounds");
+if (File.Exists(XrayRunner.XrayPath))
+{
+    var configPath = Path.Combine(Path.GetTempPath(), "tunnelka-core-check-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        foreach (var matrixServer in protocolServers)
+        {
+            File.WriteAllText(configPath, XrayConfigBuilder.Build(matrixServer, new RoutingSettings()));
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(XrayRunner.XrayPath)
+            {
+                ArgumentList = { "run", "-test", "-c", configPath },
+                WorkingDirectory = Path.GetDirectoryName(XrayRunner.XrayPath)!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            })!;
+            var completed = process.WaitForExit(10000);
+            if (!completed)
+                process.Kill(true);
+            Check(completed && process.ExitCode == 0, "installed Xray accepts " + matrixServer.Name);
+        }
+    }
+    finally
+    {
+        File.Delete(configPath);
+    }
+
+    var brokenServer = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=xhttp&security=tls&extra=%5B1%5D#Broken");
+    var workingServer = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=tcp#Working");
+    workingServer.ProviderOutboundsJson = "[{\"tag\":\"provider\",\"protocol\":\"freedom\"}]";
+    var isolatedResults = await RealPinger.PingAsync(new[] { brokenServer, workingServer },
+        new[] { "http://127.0.0.1:1/generate_204" });
+    Check(isolatedResults[brokenServer].Failure == PingFailure.Configuration
+        && isolatedResults[workingServer].Failure is not PingFailure.Configuration and not PingFailure.CoreStart,
+        "one invalid location does not mark its siblings as configuration failures");
+}
 var pinnedLink = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@1.2.3.4:443?type=ws&security=tls&sni=1.2.3.4&vcn=valid.example.com&pcs=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef#Pinned");
 var pinnedTls = XrayConfigBuilder.Outbound(pinnedLink, "proxy", 10810)["streamSettings"]!["tlsSettings"]!;
 Check(pinnedTls["verifyPeerCertByName"]!.ToString() == "valid.example.com" && pinnedTls["pinnedPeerCertSha256"]!.ToString().Length == 64,
@@ -76,6 +137,25 @@ storedPin.PinnedPeerCertSha256 = "";
 Tunnelka.Storage.StoredServerMigration.Apply(new Tunnelka.Storage.AppData { Servers = { storedPin } });
 Check(storedPin.VerifyPeerCertByName == pinnedLink.VerifyPeerCertByName && storedPin.PinnedPeerCertSha256 == pinnedLink.PinnedPeerCertSha256,
     "saved links recover certificate policy after an update");
+var xhttpExtra = "{\"xmux\":{\"maxConnections\":2},\"scMaxEachPostBytes\":\"8192-16384\"}";
+var xhttpLink = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=xhttp&security=tls&host=front.example.com&extra="
+    + Uri.EscapeDataString(xhttpExtra) + "#XHTTP");
+var xhttpConfig = JsonNode.Parse(XrayConfigBuilder.Build(xhttpLink, new RoutingSettings()))!;
+Check(xhttpConfig["outbounds"]![0]!["streamSettings"]!["xhttpSettings"]!["extra"]!["xmux"]!["maxConnections"]!.GetValue<int>() == 2
+    && xhttpConfig["outbounds"]![0]!["streamSettings"]!["xhttpSettings"]!["extra"]!["scMaxEachPostBytes"]!.ToString() == "8192-16384"
+    && xhttpConfig["outbounds"]![0]!["streamSettings"]!["tlsSettings"]!["serverName"]!.ToString() == "vpn.example.com",
+    "XHTTP extra is preserved and HTTP host does not replace TLS server name");
+var grpcLink = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@vpn.example.com:443?type=grpc&security=tls&authority=front.example.com&serviceName=tunnel#GRPC");
+var grpcConfig = JsonNode.Parse(XrayConfigBuilder.Build(grpcLink, new RoutingSettings()))!;
+Check(grpcConfig["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["authority"]!.ToString() == "front.example.com"
+    && grpcConfig["outbounds"]![0]!["streamSettings"]!["tlsSettings"]!["serverName"]!.ToString() == "vpn.example.com",
+    "gRPC authority and TLS server name are independent");
+var storedTransports = new Tunnelka.Storage.AppData();
+storedTransports.Servers.Add(new ProxyServer { Protocol = "vless", Link = xhttpLink.Link });
+storedTransports.Servers.Add(new ProxyServer { Protocol = "vless", Network = "grpc", Link = grpcLink.Link });
+Tunnelka.Storage.StoredServerMigration.Apply(storedTransports);
+Check(storedTransports.Servers[0].XhttpExtra == xhttpExtra && storedTransports.Servers[1].GrpcAuthority == "front.example.com",
+    "saved links recover XHTTP and gRPC transport options");
 var feedJson = "[{\"remarks\":\"Германия\",\"meta\":{\"serverDescription\":\"Быстрый сервер\"},\"outbounds\":[]},{\"remarks\":\"Без заметки\",\"outbounds\":[]}]";
 var feedServers = new List<ProxyServer> { new() { Name = "Германия" }, new() { Name = "Без заметки" }, new() { Name = "Другая" } };
 DescriptionFeed.Apply(feedServers, feedJson);
@@ -101,9 +181,18 @@ ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, standaloneFe
 var standaloneConfig = JsonNode.Parse(XrayConfigBuilder.Build(chainServer, new RoutingSettings()))!;
 Check(standaloneConfig["outbounds"]![0]!["streamSettings"]!["grpcSettings"]!["serviceName"]!.ToString() == "provider-path"
     && otherChainServer.ProviderOutboundsJson.Length == 0, "single provider outbound preserves transport options only for the matching key");
+Check(standaloneConfig["outbounds"]![0]!["streamSettings"]!["sockopt"]!["domainStrategy"]!.ToString() == "UseIP"
+    && standaloneConfig["outbounds"]![0]!["streamSettings"]!["sockopt"]!["happyEyeballs"]!["tryDelayMs"]!.GetValue<int>() == 250
+    && standaloneConfig["dns"]!["queryStrategy"]!.ToString() == "UseIP",
+    "domain-based provider VLESS resolves its server through the built-in DNS");
+var literalVless = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111@203.0.113.1:443?type=tcp#Literal");
+var literalVlessConfig = JsonNode.Parse(XrayConfigBuilder.Build(literalVless, new RoutingSettings()))!;
+Check(literalVlessConfig["dns"] is null && literalVlessConfig["outbounds"]![0]!["streamSettings"]!["sockopt"]!["domainStrategy"] is null,
+    "literal VLESS endpoints are not resolved again");
 ProviderOutboundFeed.Apply(new[] { chainServer, otherChainServer }, chainFeed);
 var chainOutbounds = ProviderOutbounds.Build(chainServer, "out-3", 10810, "Ethernet");
 Check(chainOutbounds.Count == 2 && chainOutbounds[0]["streamSettings"]!["sockopt"]!["dialerProxy"]!.ToString() == "out-3-provider-1"
+    && chainOutbounds[0]["streamSettings"]!["sockopt"]!["domainStrategy"] is null
     && chainOutbounds[1]["tag"]!.ToString() == "out-3-provider-1"
     && chainOutbounds[1]["settings"]!["noises"]![0]!["type"]!.ToString() == "rand"
     && chainOutbounds[1]["streamSettings"]!["sockopt"]!["interface"]!.ToString() == "Ethernet", "provider dialer chain is preserved and bound to the physical adapter");
@@ -194,6 +283,32 @@ var pinnedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) 
 Check(pinnedRelay["route"]!["default_interface"]!.ToString() == "Ethernet"
     && pinnedRelay["route"]!["auto_detect_interface"] == null
     && pinnedRelay["outbounds"]![0]!["uuid"]!.ToString() == "test-id", "TUIC relay uses the physical adapter and retains credentials");
+if (File.Exists(XrayRunner.SingBoxPath))
+{
+    var configPath = Path.Combine(Path.GetTempPath(), "tunnelka-relay-check-" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        var coreTuic = LinkParser.Parse("tuic://11111111-1111-1111-1111-111111111111:synthetic-password@vpn.example.com:443?sni=front.example.com&alpn=h3#TUIC");
+        File.WriteAllText(configPath, SingBoxRelay.Build(new[] { (coreTuic, 10809) }));
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(XrayRunner.SingBoxPath)
+        {
+            ArgumentList = { "check", "-c", configPath },
+            WorkingDirectory = Path.GetDirectoryName(XrayRunner.SingBoxPath)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        })!;
+        var completed = process.WaitForExit(10000);
+        if (!completed)
+            process.Kill(true);
+        Check(completed && process.ExitCode == 0, "installed sing-box accepts TUIC relay");
+    }
+    finally
+    {
+        File.Delete(configPath);
+    }
+}
 var fallbackRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) }))!;
 Check(fallbackRelay["route"]!["auto_detect_interface"]!.GetValue<bool>(), "relay detects the adapter when no physical interface was found");
 var resolvedRelay = JsonNode.Parse(SingBoxRelay.Build(new[] { (tuicServer, 10809) },

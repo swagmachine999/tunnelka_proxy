@@ -145,6 +145,8 @@ public static class LinkParser
             Path = Get("path"),
             Host = Get("host"),
             ServiceName = Get("serviceName"),
+            GrpcAuthority = Get("authority", Get("host")),
+            XhttpExtra = Get("extra"),
             Mode = Get("mode"),
             HeaderType = Get("headerType"),
             Alpn = Get("alpn"),
@@ -224,6 +226,14 @@ public static class LinkParser
 
     private static ProxyServer ParseVmess(string link)
     {
+        if (link.IndexOf('@', "vmess://".Length) >= 0)
+        {
+            var server = ParseUriBased(link, "vmess");
+            server.Method = HttpUtility.ParseQueryString(new Uri(link).Query)["encryption"] is { Length: > 0 } method
+                ? method : "auto";
+            return server;
+        }
+
         var json = Base64Helper.Decode(link["vmess://".Length..]);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -250,6 +260,8 @@ public static class LinkParser
             Host = Get("host"),
             Path = Get("path"),
             ServiceName = network == "grpc" ? Get("path") : "",
+            GrpcAuthority = network == "grpc" ? Get("host") : "",
+            XhttpExtra = Get("extra"),
             Security = Get("tls") == "tls" ? "tls" : "none",
             Sni = Get("sni"),
             Alpn = Get("alpn"),

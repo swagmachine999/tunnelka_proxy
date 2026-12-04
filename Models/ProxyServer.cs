@@ -21,6 +21,8 @@ public class ProxyServer
     public string Path { get; set; } = "";
     public string Host { get; set; } = "";
     public string ServiceName { get; set; } = "";
+    public string GrpcAuthority { get; set; } = "";
+    public string XhttpExtra { get; set; } = "";
     public string Mode { get; set; } = "";
     public string HeaderType { get; set; } = "";
     public string Alpn { get; set; } = "";
@@ -52,7 +54,8 @@ public class ProxyServer
         && Network == other.Network && Security == other.Security && Sni == other.Sni
         && Fingerprint == other.Fingerprint && PublicKey == other.PublicKey && ShortId == other.ShortId
         && SpiderX == other.SpiderX && Path == other.Path && Host == other.Host
-        && ServiceName == other.ServiceName && Mode == other.Mode && HeaderType == other.HeaderType
+        && ServiceName == other.ServiceName && GrpcAuthority == other.GrpcAuthority
+        && XhttpExtra == other.XhttpExtra && Mode == other.Mode && HeaderType == other.HeaderType
         && Alpn == other.Alpn && AllowInsecure == other.AllowInsecure
         && VerifyPeerCertByName == other.VerifyPeerCertByName
         && PinnedPeerCertSha256 == other.PinnedPeerCertSha256
