@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tunnelka.Models;
 using Tunnelka.Parsing;
@@ -286,6 +287,25 @@ Check(chainServer.ProviderBalancedJson.Length > 0 && otherChainServer.ProviderBa
 var balancedPath = ProviderOutbounds.BuildPath(chainServer, "out-3", 10810, "Ethernet");
 Check(balancedPath.Balanced && balancedPath.Outbounds.Count == 3 && balancedPath.Balancer!["selector"]!.AsArray().Count == 2
     && balancedPath.Balancer["fallbackTag"]!.ToString() == "out-3-provider-0", "provider backup candidates and fallback are preserved");
+var balancedTrafficConfig = JsonNode.Parse(XrayConfigBuilder.Build(chainServer, new RoutingSettings()))!;
+Check(balancedTrafficConfig["policy"]!["system"]!["statsInboundUplink"]!.GetValue<bool>()
+    && balancedTrafficConfig["policy"]!["system"]!["statsInboundDownlink"]!.GetValue<bool>()
+    && !balancedTrafficConfig["outbounds"]!.AsArray().Any(node => node!["tag"]!.ToString() == "proxy"),
+    "balanced locations expose inbound traffic when no proxy outbound exists");
+using var regularMetrics = JsonDocument.Parse("""
+    {"outbound":{"proxy":{"downlink":800,"uplink":300},"direct":{"downlink":200,"uplink":100}},"inbound":{"socks-in":{"downlink":1000,"uplink":400}}}
+    """);
+var regularTraffic = TrafficMetrics.Read(regularMetrics.RootElement);
+Check(regularTraffic.ProxyDown == 800 && regularTraffic.ProxyUp == 300
+    && regularTraffic.DirectDown == 200 && regularTraffic.DirectUp == 100,
+    "ordinary locations retain outbound traffic accounting");
+using var balancedMetrics = JsonDocument.Parse("""
+    {"outbound":{"proxy-provider-0":{"downlink":800,"uplink":300},"proxy-provider-2":{"downlink":800,"uplink":300},"direct":{"downlink":200,"uplink":100}},"inbound":{"socks-in":{"downlink":700,"uplink":250},"http-in":{"downlink":300,"uplink":150}}}
+    """);
+var balancedTraffic = TrafficMetrics.Read(balancedMetrics.RootElement);
+Check(balancedTraffic.ProxyDown == 800 && balancedTraffic.ProxyUp == 300
+    && balancedTraffic.DirectDown == 200 && balancedTraffic.DirectUp == 100,
+    "balanced locations report traffic once despite multiple provider outbounds");
 var balancedExport = JsonNode.Parse(XrayJsonExport.Build(chainServer))!;
 Check(balancedExport["routing"]!["rules"]![0]!["balancerTag"]!.ToString() == "proxy-balancer"
     && balancedExport["routing"]!["balancers"]![0]!["selector"]!.AsArray().Count == 2
