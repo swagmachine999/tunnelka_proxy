@@ -164,4 +164,3 @@ jobs:
           files: |
             Tunnelka-Setup.exe
             Tunnelka-Portable.zip
-          generate_release_notes: true
