@@ -229,13 +229,16 @@ using (var subscriptionListener = new System.Net.Sockets.TcpListener(System.Net.
             await stream.WriteAsync(payload);
         }
     });
-    var localSubscription = await SubscriptionLoader.LoadAsync($"http://127.0.0.1:{subscriptionPort}/subscription", sendHwid: false);
+    var localSubscription = await SubscriptionLoader.LoadAsync($"http://127.0.0.1:{subscriptionPort}/subscription", sendHwid: true);
     await subscriptionReplies.WaitAsync(TimeSpan.FromSeconds(5));
     Check(localSubscription.Servers.Single().Description == "Recovered"
         && seenRequests[0].Contains("Tunnelka/") && seenRequests[1].Contains("Tunnelka/")
         && seenRequests[1].Contains("/subscription/json") && seenRequests[2].Contains("Happ/2.0")
-        && seenRequests.All(request => !request.Contains("x-hwid", StringComparison.OrdinalIgnoreCase)),
-        "legacy description request restores captions without changing the main user agent or HWID choice");
+        && seenRequests.Take(2).All(request => request.Contains("x-hwid", StringComparison.OrdinalIgnoreCase))
+        && !seenRequests[2].Contains("x-hwid", StringComparison.OrdinalIgnoreCase)
+        && !seenRequests[2].Contains("x-device-os", StringComparison.OrdinalIgnoreCase)
+        && !seenRequests[2].Contains("x-device-model", StringComparison.OrdinalIgnoreCase),
+        "legacy descriptions load without registering the device as another client");
 }
 var chainServer = LinkParser.Parse("vless://11111111-1111-1111-1111-111111111111" + "@vpn.example.com:443?type=grpc&security=tls&serviceName=tunnel#Germany");
 var otherChainServer = LinkParser.Parse("vless://22222222-2222-2222-2222-222222222222" + "@vpn.example.com:443?type=grpc&security=tls&serviceName=tunnel#Germany");
