@@ -101,7 +101,7 @@ public sealed class AboutPage : UserControl
         };
         var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
         panel.Children.Add(caption);
-        panel.Children.Add(Ui.ClickRow(L.T("Написать в Telegram"), SupportLinks.TelegramName + L.T(" · быстрый вопрос или совет"), () => UpdateService.OpenPage(SupportLinks.Telegram), out _, out _));
+        panel.Children.Add(Ui.ClickRow(L.T("Написать в Telegram"), L.T("Вопросы, предложения и проблемы с приложением"), () => UpdateService.OpenPage(SupportLinks.Telegram), out _, out _));
         panel.Children.Add(Ui.ClickRow(L.T("Сообщить об ошибке"), L.T("Создать обращение на GitHub: укажите версию и опишите, что произошло"), () => UpdateService.OpenPage(SupportLinks.Issues), out _, out _));
         return panel;
     }
