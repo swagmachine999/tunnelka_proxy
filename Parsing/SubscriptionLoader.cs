@@ -68,18 +68,17 @@ public static class SubscriptionLoader
         DescriptionFeed.Apply(servers, providerJson);
         var providerFeedAvailable = ProviderOutboundFeed.Apply(servers, providerJson);
         if (servers.Any(server => server.Protocol != "provider-auto" && server.Description.Length == 0))
-            DescriptionFeed.Apply(servers, await LoadLegacyDescriptions(url, proxyPort, sendHwid));
+            DescriptionFeed.Apply(servers, await LoadLegacyDescriptions(url, proxyPort));
 
         return new SubscriptionResult(servers, info, providerFeedAvailable);
     }
 
-    private static async Task<string> LoadLegacyDescriptions(string url, int? proxyPort, bool sendHwid)
+    private static async Task<string> LoadLegacyDescriptions(string url, int? proxyPort)
     {
         try
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            DeviceInfo.Apply(request.Headers, sendHwid);
             request.Headers.UserAgent.ParseAdd("Happ/2.0");
             using var response = await Client(proxyPort).SendAsync(request, budget.Token);
             return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(budget.Token) : "";
