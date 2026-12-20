@@ -235,7 +235,7 @@ public static class L
         ["не запущен"] = "not running",
         ["Поддержка приложения"] = "App support",
         ["Написать в Telegram"] = "Message on Telegram",
-        [" · быстрый вопрос или совет"] = " · a quick question or advice",
+        ["Вопросы, предложения и проблемы с приложением"] = "Questions, suggestions and app issues",
         ["Сообщить об ошибке"] = "Report a problem",
         ["Создать обращение на GitHub: укажите версию и опишите, что произошло"] = "Open an issue on GitHub: include the version and describe what happened",
         ["Горячая клавиша"] = "Hotkey",
