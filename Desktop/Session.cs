@@ -32,11 +32,16 @@ public sealed class Session : IDisposable
 {
     private readonly Settings _settings;
     private readonly PingService _pinger;
+    private readonly SubscriptionBatch _batch;
+    private readonly SemaphoreSlim _pingSlots = new(2, 2);
+    private readonly SemaphoreSlim _coreCheck = new(1, 1);
+    private bool _refreshing;
+    private int _heroOperations;
     private readonly TrafficTracker _tracker;
     private readonly TrafficPoller _poller = new();
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(60) };
-    private readonly HashSet<ProxyServer> _pinging = new();
+    private readonly Dictionary<ProxyServer, Task> _pinging = new();
     private readonly ServerWatchdog _watchdog;
     private readonly Func<string, int, CancellationToken, Task<bool>> _tunnelProbe;
     private bool _resuming;
@@ -51,6 +56,15 @@ public sealed class Session : IDisposable
         Connection = new ConnectionService(Log);
         KillSwitch = new KillSwitch(Log);
         Subscriptions = new SubscriptionService(_settings, Log, () => Connection.IsRunning ? XrayConfigBuilder.HttpPort : null);
+        _batch = new SubscriptionBatch(async url =>
+        {
+            if (!Subscriptions.IsKnown(url))
+                return false;
+            var ok = await Subscriptions.Refresh(url, Active);
+            if (ok)
+                AfterServersChanged();
+            return ok;
+        });
         Autos = new AutoServers(Data.Servers);
         History = new TrafficHistory(_settings);
         _pinger = new PingService(Log);
@@ -61,7 +75,7 @@ public sealed class Session : IDisposable
 
         _clock.Tick += (_, _) => ClockTick?.Invoke(Elapsed);
         _poller.Updated += OnTraffic;
-        _refreshTimer.Tick += async (_, _) => await RefreshDue();
+        _refreshTimer.Tick += async (_, _) => await RefreshProfiles(false);
         _tunnelProbe = ServerWatchdog.TunnelProbe(() => ProxyPort, () => PingTarget.Url);
         _watchdog = new ServerWatchdog(_tunnelProbe, TimeSpan.FromSeconds(15), 3);
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -114,7 +128,7 @@ public sealed class Session : IDisposable
 
     public int? ProxyPort => Connection.IsRunning ? XrayConfigBuilder.HttpPort : null;
 
-    public bool IsPinging(ProxyServer server) => _pinging.Contains(server);
+    public bool IsPinging(ProxyServer server) => _pinging.ContainsKey(server);
 
     public event Action? StateChanged;
     public event Action? ServersChanged;
@@ -574,13 +588,7 @@ public sealed class Session : IDisposable
             await Connect();
 
         UpdateCheck?.Invoke();
-        if (Data.RefreshOnStart && Subscriptions.Profiles.Count > 0)
-            await UpdateSubscriptions();
-        else
-            await RefreshDue();
-
-        if (Data.PingOnStart)
-            await PingAll();
+        await RefreshProfiles(Data.RefreshOnStart, Data.PingOnStart);
     }
 
     public event Action? UpdateCheck;
@@ -626,18 +634,35 @@ public sealed class Session : IDisposable
             Hint?.Invoke(L.T("Готово! Нажми большую кнопку, чтобы подключиться"), Tone.Good);
     }
 
-    public async Task UpdateSubscriptions()
+    private async Task RefreshProfiles(bool all, bool ping = false)
     {
-        if (Subscriptions.Profiles.Count == 0)
-        {
-            Hint?.Invoke(L.T("Подписок нет: добавь её через +"), Tone.Muted);
+        if (_refreshing)
             return;
-        }
 
-        SetHeroBusy(true);
-        var ok = await Subscriptions.RefreshAll(Active);
-        AfterServersChanged();
-        ShowResult(ok);
+        _refreshing = true;
+        if (ping)
+        {
+            _pingStatuses[""] = new RefreshStatus(RefreshState.Busy, "", DateTime.Now);
+            CardsChanged?.Invoke();
+        }
+        try
+        {
+            var standalone = ping
+                ? Data.Servers.Where(s => s.SubscriptionUrl == null || !Subscriptions.IsKnown(s.SubscriptionUrl)).ToList()
+                : new List<ProxyServer>();
+            var refresh = _batch.Run(Subscriptions.Profiles, all, ping ? PingSubscription : null);
+            await Task.WhenAll(refresh, PingServers(standalone));
+            var ok = await refresh;
+            if (all && Subscriptions.Profiles.Count > 0)
+                ShowResult(ok);
+        }
+        finally
+        {
+            _refreshing = false;
+            if (ping)
+                _pingStatuses[""] = new RefreshStatus(RefreshState.Done, "", DateTime.Now);
+            CardsChanged?.Invoke();
+        }
     }
 
     public async Task RefreshCurrentSubscription()
@@ -646,7 +671,7 @@ public sealed class Session : IDisposable
         if (url != null && Subscriptions.IsKnown(url))
             await RefreshSubscription(url);
         else
-            await UpdateSubscriptions();
+            await RefreshProfiles(true);
     }
 
     public async Task RefreshSubscription(string url)
@@ -657,30 +682,24 @@ public sealed class Session : IDisposable
         var shown = HeroServer?.SubscriptionUrl == url;
         if (shown)
             SetHeroBusy(true);
-        var ok = await Subscriptions.Refresh(url, Active);
-        AfterServersChanged();
+        var ok = await _batch.Refresh(url);
         if (shown)
+        {
+            SetHeroBusy(false);
             ShowResult(ok);
+        }
     }
 
     private void ShowResult(bool ok)
     {
-        SetHeroBusy(false);
         Hint?.Invoke(ok ? L.T("Подписка обновлена") : L.T("Не удалось обновить подписку"), ok ? Tone.Good : Tone.Bad);
     }
 
     private void SetHeroBusy(bool busy)
     {
-        HeroBusy = busy;
+        _heroOperations += busy ? 1 : -1;
+        HeroBusy = _heroOperations > 0;
         StateChanged?.Invoke();
-    }
-
-    public async Task RefreshDue()
-    {
-        if (await Subscriptions.RefreshDue(Active))
-            AfterServersChanged();
-
-        CardsChanged?.Invoke();
     }
 
     public void DeleteSubscription(string url)
@@ -774,11 +793,85 @@ public sealed class Session : IDisposable
         return best;
     }
 
-    private async Task PingServers(List<ProxyServer> servers)
+    private Task PingServers(List<ProxyServer> servers)
     {
-        if (servers.Count == 0)
-            return;
+        var pending = new HashSet<Task>();
+        var fresh = new List<ProxyServer>();
+        foreach (var server in servers.Distinct())
+        {
+            if (_pinging.TryGetValue(server, out var task))
+                pending.Add(task);
+            else
+                fresh.Add(server);
+        }
+        if (fresh.Count > 0)
+        {
+            var batch = RunPingBatch(fresh);
+            foreach (var server in fresh)
+                _pinging.Add(server, batch);
+            pending.Add(batch);
+            CardsChanged?.Invoke();
+        }
+        return Task.WhenAll(pending);
+    }
 
+    private async Task RunPingBatch(List<ProxyServer> servers)
+    {
+        await Task.Yield();
+        var batch = _pinging[servers[0]];
+        await _pingSlots.WaitAsync();
+        try
+        {
+            await RunPing(servers, batch);
+        }
+        finally
+        {
+            _pingSlots.Release();
+            foreach (var server in servers)
+                if (_pinging.GetValueOrDefault(server) == batch)
+                    _pinging.Remove(server);
+            CardsChanged?.Invoke();
+            StateChanged?.Invoke();
+        }
+    }
+
+    private async Task RunPing(List<ProxyServer> servers, Task batch)
+    {
+        await _coreCheck.WaitAsync();
+        try
+        {
+            if (!await CheckPingCores(servers))
+                return;
+        }
+        finally
+        {
+            _coreCheck.Release();
+        }
+
+        var hero = HeroServer;
+        var shown = hero != null && (servers.Contains(hero)
+            || (AutoServers.IsAuto(hero) && Autos.Members(hero).Any(servers.Contains)));
+        if (shown)
+            SetHeroBusy(true);
+        try
+        {
+            await _pinger.Ping(servers, server =>
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_pinging.GetValueOrDefault(server) == batch)
+                        _pinging.Remove(server);
+                    CardsChanged?.Invoke();
+                }));
+        }
+        finally
+        {
+            if (shown)
+                SetHeroBusy(false);
+        }
+    }
+
+    private async Task<bool> CheckPingCores(List<ProxyServer> servers)
+    {
         var missing = await Task.Run(() => CoreLocator.Missing(false, servers));
         if (missing.Count > 0)
         {
@@ -791,37 +884,11 @@ public sealed class Session : IDisposable
                 }
                 CardsChanged?.Invoke();
                 Hint?.Invoke(L.T("Для проверки пинга нужны файлы VPN"), Tone.Mid);
-                return;
+                return false;
             }
         }
 
-        var hero = HeroServer;
-        var shown = hero != null && (servers.Contains(hero)
-            || (AutoServers.IsAuto(hero) && Autos.Members(hero).Any(servers.Contains)));
-        if (shown)
-            SetHeroBusy(true);
-        foreach (var server in servers)
-            _pinging.Add(server);
-        CardsChanged?.Invoke();
-        try
-        {
-            await _pinger.Ping(servers, server =>
-                Dispatcher.UIThread.Post(() =>
-                {
-                    _pinging.Remove(server);
-                    CardsChanged?.Invoke();
-                }));
-        }
-        finally
-        {
-            foreach (var server in servers)
-                _pinging.Remove(server);
-        }
-
-        CardsChanged?.Invoke();
-        if (shown)
-            SetHeroBusy(false);
-        StateChanged?.Invoke();
+        return true;
     }
 
     public static string PingText(ProxyServer server) => server.PingMs switch

@@ -138,25 +138,6 @@ public sealed class SubscriptionService
         _ => ex.Message
     };
 
-    public async Task<bool> RefreshAll(ProxyServer? keep)
-    {
-        var ok = true;
-        foreach (var url in Profiles.Select(p => p.Url).ToList())
-            ok &= await Refresh(url, keep);
-        return ok;
-    }
-
-    public async Task<bool> RefreshDue(ProxyServer? keep)
-    {
-        var changed = false;
-        foreach (var info in Profiles.ToList())
-        {
-            if (DateTime.Now - info.UpdatedAt >= TimeSpan.FromHours(info.UpdateIntervalHours))
-                changed |= await Refresh(info.Url, keep);
-        }
-        return changed;
-    }
-
     public void Delete(string url)
     {
         _settings.Data.Profiles.RemoveAll(p => p.Url == url);

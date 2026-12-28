@@ -18,6 +18,35 @@ ServiceRequest Start(Action<ServiceRequest>? tweak = null)
 
 bool Valid(ServiceRequest r) => TunRequestValidator.TryValidate(r, out _, out _);
 
+var slowProfile = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+var fastPing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+var refreshCalls = new System.Collections.Concurrent.ConcurrentBag<string>();
+var pingCalls = new System.Collections.Concurrent.ConcurrentBag<string>();
+var subscriptionsBatch = new SubscriptionBatch(url =>
+{
+    refreshCalls.Add(url);
+    return url == "slow" ? slowProfile.Task : Task.FromResult(url != "failed");
+});
+var batchProfiles = new[] { "slow", "fast", "failed" }.Select(SubscriptionInfo.Placeholder).ToList();
+var startupBatch = subscriptionsBatch.Run(batchProfiles, true, url =>
+{
+    pingCalls.Add(url);
+    if (url == "fast")
+        fastPing.TrySetResult(true);
+    return Task.CompletedTask;
+});
+var concurrentRefresh = subscriptionsBatch.Refresh("slow");
+await fastPing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+Check(!startupBatch.IsCompleted && !pingCalls.Contains("slow"), "fast subscription pings before slow refresh completes");
+slowProfile.SetResult(true);
+Check(!await startupBatch && await concurrentRefresh && refreshCalls.Count(x => x == "slow") == 1, "overlapping refreshes share one request");
+Check(pingCalls.Count == 3 && pingCalls.Contains("failed"), "failed refresh still schedules cached locations");
+batchProfiles.ForEach(profile => profile.UpdatedAt = DateTime.Now);
+await subscriptionsBatch.Run(batchProfiles, false, url => { pingCalls.Add(url); return Task.CompletedTask; });
+Check(refreshCalls.Count == 3 && pingCalls.Count == 6, "ping works without refreshing recent subscriptions");
+await subscriptionsBatch.Run(batchProfiles, true);
+Check(refreshCalls.Count == 6 && pingCalls.Count == 6, "refresh works with startup ping disabled");
+
 Check(Valid(Start()), "validator accepts good request");
 Check(!Valid(Start(r => r.SocksPort = 80)), "validator rejects low port");
 Check(!Valid(Start(r => r.SocksPort = 70000)), "validator rejects high port");
