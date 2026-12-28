@@ -133,15 +133,18 @@ public partial class MainWindow : Window
         Localize();
         ShowPage(Page.Servers);
 
-        Opened += async (_, _) =>
-        {
-            _restoreTimer.Start();
-            _scaler.Apply(false);
-            if (Program.Minimized)
-                Hide();
-            await _session.StartUp(Program.Connect);
-        };
+        Opened += OnFirstOpened;
         Closing += OnClosing;
+    }
+
+    private async void OnFirstOpened(object? sender, EventArgs e)
+    {
+        Opened -= OnFirstOpened;
+        _restoreTimer.Start();
+        _scaler.Apply(false);
+        if (Program.Minimized)
+            Hide();
+        await _session.StartUp(Program.Connect);
     }
 
     public Session Session => _session;
